@@ -44,4 +44,15 @@ return [
         'path' => env('LIBREOFFICE_PATH'),
     ],
 
+    // Google Gemini API for the chatbot. The knowledge base reads the same
+    // embedding variables in config/knowledge.php.
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'base_url' => env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'),
+        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+        'embedding_model' => env('GEMINI_EMBEDDING_MODEL', 'gemini-embedding-2'),
+        'embedding_dimensions' => (int) env('GEMINI_EMBEDDING_DIMENSIONS', 768),
+        'timeout' => (int) env('GEMINI_TIMEOUT', 30),
+    ],
+
 ];
