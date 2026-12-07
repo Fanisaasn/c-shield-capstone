@@ -2,18 +2,23 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * Entri knowledge base chatbot (SDD 4.2 tabel 20).
- *
- * Untuk PB002 model ini baru dipakai membaca quick reply dan pencarian
- * teks sederhana. Pipeline embedding & pengelolaan admin menyusul pada
- * task knowledge base.
+ * One text the chatbot may answer from: imported C-SHIELD content or a
+ * manual entry/FAQ. Create and change entries through
+ * KnowledgeIngestionService::save() so that they are (re)indexed.
  */
 class KnowledgeEntry extends Model
 {
-    // Kolom sesuai migrasi knowledge_entries.
+    public const STATUS_PENDING = 'pending';
+
+    public const STATUS_INDEXED = 'indexed';
+
+    public const STATUS_FAILED = 'failed';
+
     protected $fillable = [
         'title',
         'content',
@@ -29,13 +34,51 @@ class KnowledgeEntry extends Model
         'indexed_at',
     ];
 
-    // Flag & tanggal dikembalikan dengan tipe yang benar.
+    protected $attributes = [
+        'type' => 'content',
+        'source_type' => 'manual',
+        'is_quick_reply' => false,
+        'is_active' => true,
+        'sort_order' => 0,
+        'index_status' => self::STATUS_PENDING,
+    ];
+
     protected function casts(): array
     {
         return [
+            'source_id' => 'integer',
             'is_quick_reply' => 'boolean',
             'is_active' => 'boolean',
+            'sort_order' => 'integer',
             'indexed_at' => 'datetime',
         ];
+    }
+
+    public function chunks(): HasMany
+    {
+        return $this->hasMany(KnowledgeChunk::class)->orderBy('chunk_index');
+    }
+
+    public function scopeActive(Builder $query): Builder
+    {
+        return $query->where('is_active', true);
+    }
+
+    /**
+     * Active entries whose chunks match their current text. Retrieval must
+     * use this scope: a pending or failed entry can still have old chunks.
+     */
+    public function scopeSearchable(Builder $query): Builder
+    {
+        return $query->active()->where('index_status', self::STATUS_INDEXED);
+    }
+
+    public function scopeQuickReplies(Builder $query): Builder
+    {
+        return $query->active()
+            ->where('type', 'faq')
+            ->where('is_quick_reply', true)
+            ->orderBy('sort_order')
+            ->orderBy('id');
     }
 }
