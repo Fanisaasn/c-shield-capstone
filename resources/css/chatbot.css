@@ -1,0 +1,111 @@
+/*
+ * C-SHIELD Chatbot Widget (PB006)
+ * ukuran responsif 
+ */
+
+#chatbot-root [hidden] {
+    display: none !important;
+}
+
+/* Jendela chat: mobile = hampir penuh layar, desktop = panel 384px */
+.chatbot-window {
+    width: calc(100vw - 2rem);
+    height: min(34rem, calc(100dvh - 9rem));
+    max-width: 24rem;
+    border-radius: 1rem;
+    transform-origin: bottom right;
+}
+
+.chatbot-window:not([hidden]) {
+    animation: chatbot-pop 0.18s ease-out;
+}
+
+@media (min-width: 640px) {
+    .chatbot-window {
+        width: 24rem;
+        height: min(36rem, calc(100dvh - 10rem));
+    }
+}
+
+/* Layar sangat pendek (mis. ponsel landscape) */
+@media (max-height: 480px) {
+    .chatbot-window {
+        height: calc(100dvh - 8rem);
+    }
+}
+
+/* Area aman (notch / home indicator) pada ponsel */
+#chatbot-root {
+    bottom: max(1.5rem, env(safe-area-inset-bottom));
+    right: max(1.5rem, env(safe-area-inset-right));
+}
+
+@media (min-width: 640px) {
+    #chatbot-root {
+        bottom: max(2rem, env(safe-area-inset-bottom));
+        right: max(2rem, env(safe-area-inset-right));
+    }
+}
+
+/* Tombol mengambang */
+.chatbot-launcher {
+    box-shadow:
+        0 0 0 8px rgba(42, 183, 202, 0.28),
+        0 0 0 16px rgba(42, 183, 202, 0.12);
+}
+
+/* Tooltip sapaan */
+.chatbot-tooltip-tail {
+    clip-path: polygon(0 0, 100% 0, 100% 100%);
+}
+
+.chatbot-tooltip:not([hidden]) {
+    animation: chatbot-pop 0.25s ease-out;
+}
+
+/* Indikator mengetik */
+.chatbot-dot {
+    animation: chatbot-bounce 1.2s infinite ease-in-out;
+}
+.chatbot-dot:nth-child(2) { animation-delay: 0.15s; }
+.chatbot-dot:nth-child(3) { animation-delay: 0.3s; }
+
+/* Scrollbar tipis pada daftar pesan */
+.chatbot-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+    overscroll-behavior: contain;
+    scroll-behavior: smooth;
+}
+.chatbot-scroll::-webkit-scrollbar { width: 6px; }
+.chatbot-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+
+/* Pesan baru masuk */
+.chatbot-msg-in {
+    animation: chatbot-fade-up 0.2s ease-out;
+}
+
+@keyframes chatbot-pop {
+    from { opacity: 0; transform: translateY(8px) scale(0.97); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes chatbot-fade-up {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes chatbot-bounce {
+    0%, 60%, 100% { transform: translateY(0); opacity: 0.45; }
+    30%           { transform: translateY(-4px); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chatbot-window:not([hidden]),
+    .chatbot-tooltip:not([hidden]),
+    .chatbot-msg-in,
+    .chatbot-dot {
+        animation: none;
+    }
+    .chatbot-scroll { scroll-behavior: auto; }
+}
