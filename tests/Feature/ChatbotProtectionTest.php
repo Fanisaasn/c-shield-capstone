@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Ai\Agents\CyberSecurityAgent;
 use App\Http\Middleware\VerifyChatbotCsrf;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
@@ -31,6 +32,9 @@ class ChatbotProtectionTest extends TestCase
         ChatSession::query()->delete();
         KnowledgeEntry::query()->delete();
         DashboardSetting::where('key', 'chatbot_enabled')->delete();
+
+        // PB004.1: endpoint messages memakai agent Gemini; fake agar test offline.
+        CyberSecurityAgent::fake(fn (string $prompt) => 'Jawaban AI untuk: '.$prompt);
     }
 
     // Helper: buat sesi lewat endpoint init dan ambil token + pasangan CSRF-nya.

@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   tests:
-    name: Tests (PHP 8.2)
+    name: Tests (PHP 8.3)
     runs-on: ubuntu-latest
 
     env:
@@ -26,7 +26,7 @@ jobs:
 
       - uses: shivammathur/setup-php@v2
         with:
-          php-version: "8.2"
+          php-version: "8.3"
           extensions: mbstring, pdo_sqlite, sqlite3, zip, gd, fileinfo, intl, curl
           coverage: none
 

@@ -2,7 +2,7 @@
 <p align="center"><strong>Cimahi Cyber Security Hub & Awareness Field</strong></p>
 
 <p align="center">
-<img src="https://img.shields.io/badge/PHP-8.2%2B-777BB4?logo=php&logoColor=white" alt="PHP">
+<img src="https://img.shields.io/badge/PHP-8.3%2B-777BB4?logo=php&logoColor=white" alt="PHP">
 <img src="https://img.shields.io/badge/Laravel-12-FF2D20?logo=laravel&logoColor=white" alt="Laravel">
 <img src="https://img.shields.io/badge/MySQL-8-4479A1?logo=mysql&logoColor=white" alt="MySQL">
 <img src="https://img.shields.io/badge/Tailwind_CSS-4-06B6D4?logo=tailwindcss&logoColor=white" alt="Tailwind CSS">
@@ -70,7 +70,7 @@ Skor berada pada rentang **0–100** dengan lima kategori:
 
 ## Teknologi
 
-- **Backend:** PHP 8.2+, Laravel 12
+- **Backend:** PHP 8.3+, Laravel 12
 - **Database:** MySQL
 - **Frontend:** Blade, Tailwind CSS 4, Vite
 - **Visualisasi:** Chart.js
@@ -80,7 +80,7 @@ Skor berada pada rentang **0–100** dengan lima kategori:
 
 ### Prasyarat
 
-- PHP ≥ 8.2 dan Composer
+- PHP ≥ 8.3 dan Composer
 - Node.js ≥ 18 dan npm
 - MySQL (misalnya melalui XAMPP/Laragon)
 
