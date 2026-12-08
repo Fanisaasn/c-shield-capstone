@@ -17,6 +17,9 @@ use Illuminate\Support\Str;
  */
 class ChatbotService
 {
+    // PB003: MessageGuard meng-escape semua teks yang dikirim ke widget.
+    public function __construct(private readonly MessageGuard $guard) {}
+
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
     public function isEnabled(): bool
     {
@@ -84,7 +87,7 @@ class ChatbotService
             ->get(['id', 'title'])
             ->map(fn (KnowledgeEntry $entry) => [
                 'id' => $entry->id,
-                'label' => $entry->title,
+                'label' => $this->guard->escape($entry->title),
             ])
             ->all();
     }
@@ -138,15 +141,17 @@ class ChatbotService
     }
 
     // Format satu pesan untuk response API (dipakai juga oleh history).
+    // Database menyimpan teks asli (sudah disanitasi); escape dilakukan saat keluar
+    // sehingga jawaban model maupun riwayat aman ditampilkan sebagai HTML (anti-XSS).
     public function messagePayload(ChatMessage $message): array
     {
         return [
             'id' => $message->id,
             'role' => $message->role,
-            'content' => $message->content,
+            'content' => $this->guard->escape($message->content),
             'intent' => $message->intent,
             'detected_product' => $message->detected_product,
-            'sources' => $message->sources ?? [],
+            'sources' => $this->escapeSources($message->sources ?? []),
             'is_fallback' => (bool) $message->is_fallback,
             'response_time_ms' => $message->response_time_ms,
             'created_at' => $message->created_at?->toIso8601String(),
@@ -279,6 +284,27 @@ class ChatbotService
         )));
 
         return array_slice($keywords, 0, 3);
+    }
+
+    // Escape judul sumber; URL hanya diteruskan bila http(s) atau path relatif
+    // (mencegah tautan javascript: / data:).
+    private function escapeSources(array $sources): array
+    {
+        return array_map(function ($source) {
+            if (! is_array($source)) {
+                return $source;
+            }
+
+            if (isset($source['title'])) {
+                $source['title'] = $this->guard->escape($source['title']);
+            }
+
+            if (isset($source['url']) && ! preg_match('#^(https?://|/(?!/))#i', (string) $source['url'])) {
+                $source['url'] = null;
+            }
+
+            return $source;
+        }, $sources);
     }
 
     // Bersihkan HTML dari konten knowledge base sebelum dikirim sebagai jawaban.

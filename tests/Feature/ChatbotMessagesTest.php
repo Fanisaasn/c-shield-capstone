@@ -97,8 +97,8 @@ class ChatbotMessagesTest extends TestCase
         // Tanpa session_token.
         $this->postMessages($session, ['message' => 'Halo'])->assertStatus(422);
 
-        // Melebihi batas 1000 karakter.
-        $this->sendMessage($session, str_repeat('a', 1001))->assertStatus(422);
+        // Melebihi batas 500 karakter (SDD 3.8).
+        $this->sendMessage($session, str_repeat('a', 501))->assertStatus(422);
 
         // Validasi gagal tidak boleh menulis log apa pun.
         $this->assertDatabaseCount('chat_messages', 0);

@@ -21,8 +21,9 @@ return [
     // Batas jumlah pesan riwayat yang dikirim saat sesi dipakai ulang.
     'history_limit' => 50,
 
-    // Batas panjang satu pesan dari pengguna (dipakai juga oleh validasi).
-    'max_message_length' => 1000,
+    // Batas panjang satu pesan dari pengguna (SDD 3.8 & 6.1: maks. 500 karakter).
+    // Dipakai MessageGuard untuk validasi.
+    'max_message_length' => 500,
 
     // Daftar kata kunci produk untuk mengisi kolom detected_product.
     // Bersifat sementara sampai task sinkronisasi data kerentanan tersedia.
