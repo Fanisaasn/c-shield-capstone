@@ -6,19 +6,24 @@ use App\Models\ChatMessage;
 use App\Models\ChatSession;
 use App\Models\DashboardSetting;
 use App\Models\KnowledgeEntry;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
  * Alur percakapan chatbot anonim (PB002 task 18 & 19).
  *
- * Catatan: pencarian pengetahuan di sini masih berbasis kata kunci (LIKE).
- * Saat task RAG/embedding dikerjakan, method resolveAnswer() tinggal diganti
- * dengan retrieval vektor tanpa mengubah controller maupun format log.
+ * PB004.1: jawaban pertanyaan keamanan siber disusun oleh CyberSecurityAgent
+ * melalui Gemini. Retrieval knowledge base/embedding akan ditambahkan pada
+ * PB005 tanpa mengubah controller maupun format log.
  */
 class ChatbotService
 {
     // PB003: MessageGuard meng-escape semua teks yang dikirim ke widget.
-    public function __construct(private readonly MessageGuard $guard) {}
+    // PB004.1: ChatbotAiResponder menyusun jawaban melalui Gemini.
+    public function __construct(
+        private readonly MessageGuard $guard,
+        private readonly ChatbotAiResponder $ai,
+    ) {}
 
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
     public function isEnabled(): bool
@@ -122,7 +127,8 @@ class ChatbotService
         ]);
 
         // 2. Susun jawaban beserta metadata intent/produk/sumber/fallback.
-        $answer = $this->resolveAnswer($content);
+        //    ID pesan user dikirim agar tidak muncul dua kali sebagai konteks.
+        $answer = $this->resolveAnswer($session, $content, $userMessage->id);
 
         // 3. Simpan jawaban bot lengkap dengan durasi pemrosesan.
         $assistantMessage = $session->messages()->create([
@@ -163,7 +169,7 @@ class ChatbotService
      *
      * @return array{content: string, intent: string, detected_product: ?string, sources: array, is_fallback: bool}
      */
-    private function resolveAnswer(string $content): array
+    private function resolveAnswer(ChatSession $session, string $content, ?int $excludeMessageId = null): array
     {
         $intent = $this->detectIntent($content);
         $product = $this->detectProduct($content);
@@ -179,31 +185,37 @@ class ChatbotService
             ];
         }
 
-        // Cari entri knowledge base yang relevan (sementara berbasis kata kunci).
-        $entry = $this->findKnowledgeEntry($content);
+        try {
+            $answer = $this->ai->answer($session, $content, $excludeMessageId);
+        } catch (\Throwable $e) {
+            // Jaring pengaman sementara; PB004.3 menambahkan fallback lengkap
+            // beserta tautan artikel/FAQ terkait.
+            Log::warning('Chatbot AI gagal menyusun jawaban.', [
+                'session_id' => $session->id,
+                'exception' => $e::class,
+            ]);
 
-        if ($entry !== null) {
+            $answer = '';
+        }
+
+        // Model tidak mengembalikan teks: pakai pesan cadangan agar User tetap
+        // mendapat respons yang aman.
+        if ($answer === '') {
             return [
-                'content' => Str::limit($this->plainText($entry->content), 600),
+                'content' => config('chatbot.fallback_message'),
                 'intent' => $intent,
                 'detected_product' => $product,
-                'sources' => [[
-                    'type' => 'knowledge_entry',
-                    'id' => $entry->id,
-                    'title' => $entry->title,
-                    'url' => $entry->source_url,
-                ]],
-                'is_fallback' => false,
+                'sources' => [],
+                'is_fallback' => true,
             ];
         }
 
-        // Topik benar tetapi belum ada pengetahuan yang cocok.
         return [
-            'content' => config('chatbot.fallback_message'),
+            'content' => $answer,
             'intent' => $intent,
             'detected_product' => $product,
             'sources' => [],
-            'is_fallback' => true,
+            'is_fallback' => false,
         ];
     }
 
@@ -245,47 +257,6 @@ class ChatbotService
         return null;
     }
 
-    // Cari entri aktif yang judul/isi-nya memuat salah satu kata kunci pertanyaan.
-    private function findKnowledgeEntry(string $content): ?KnowledgeEntry
-    {
-        $keywords = $this->keywords($content);
-
-        if ($keywords === []) {
-            return null;
-        }
-
-        return KnowledgeEntry::query()
-            ->where('is_active', true)
-            ->where(function ($query) use ($keywords) {
-                foreach ($keywords as $keyword) {
-                    $query->orWhere('title', 'like', "%{$keyword}%")
-                        ->orWhere('content', 'like', "%{$keyword}%");
-                }
-            })
-            ->orderBy('id')
-            ->first();
-    }
-
-    // Ambil maksimal tiga kata bermakna (minimal 4 huruf, bukan kata umum).
-    private function keywords(string $content): array
-    {
-        $stopwords = [
-            'yang', 'dengan', 'untuk', 'adalah', 'apa', 'itu', 'saya', 'bisa',
-            'bagaimana', 'cara', 'dan', 'atau', 'ini', 'kah', 'nya', 'dari',
-            'pada', 'akan', 'tidak', 'juga', 'sudah', 'kalau', 'mengenali',
-        ];
-
-        // Hanya huruf/angka supaya tidak ada wildcard LIKE dari input pengguna.
-        preg_match_all('/[a-z0-9]+/u', Str::lower($content), $matches);
-
-        $keywords = array_values(array_unique(array_filter(
-            $matches[0],
-            fn (string $word) => strlen($word) >= 4 && ! in_array($word, $stopwords, true)
-        )));
-
-        return array_slice($keywords, 0, 3);
-    }
-
     // Escape judul sumber; URL hanya diteruskan bila http(s) atau path relatif
     // (mencegah tautan javascript: / data:).
     private function escapeSources(array $sources): array
@@ -305,11 +276,5 @@ class ChatbotService
 
             return $source;
         }, $sources);
-    }
-
-    // Bersihkan HTML dari konten knowledge base sebelum dikirim sebagai jawaban.
-    private function plainText(string $content): string
-    {
-        return trim(strip_tags($content));
     }
 }

@@ -3,10 +3,12 @@ info:
   title: C-SHIELD Chatbot API
   version: 1.0.0
   description: |
-    API chatbot anonim C-SHIELD (PB002 + PB003).
+    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1).
     - `GET /api/chatbot/init` membuat atau melanjutkan sesi anonim, mengirim
       pesan sambutan, quick reply, riwayat, serta mengeset cookie CSRF.
     - `POST /api/chatbot/messages` mengirim pesan dan mencatat percakapan.
+      Sejak PB004.1 jawaban disusun oleh CyberSecurityAgent melalui Gemini;
+      model dan timeout dibaca dari environment.
 
     Token sesi asli hanya dikirim ke client; database menyimpan hash SHA-256.
     Endpoint POST dilindungi CSRF double-submit (cookie `chatbot_csrf` +
