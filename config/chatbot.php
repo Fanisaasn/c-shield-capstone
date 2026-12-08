@@ -1,0 +1,42 @@
+<?php
+
+// Konfigurasi chatbot anonim.
+// Semua teks & batas yang mungkin berubah tanpa menyentuh logika ada di sini.
+return [
+    // Key pada tabel dashboard_settings yang menandai chatbot aktif ("1") atau nonaktif ("0").
+    'enabled_setting_key' => 'chatbot_enabled',
+
+    // Pesan sambutan saat sesi anonim baru dibuat.
+    'welcome_message' => 'Halo! Saya C-SHIELD Bot, asisten keamanan siber. Silakan tanya seputar phishing, malware, atau kerentanan produk. Percakapan ini anonim dan tidak dikaitkan dengan identitas pribadi Anda.',
+
+    // Jawaban ketika pertanyaan masuk topik keamanan tetapi belum ada pengetahuan yang cocok.
+    'fallback_message' => 'Maaf, saya belum menemukan jawaban yang cocok untuk pertanyaan itu. Coba gunakan kata kunci lain atau pilih salah satu topik cepat yang tersedia.',
+
+    // Jawaban ketika pertanyaan jelas di luar topik keamanan siber.
+    'out_of_topic_message' => 'Saya khusus membantu pertanyaan seputar keamanan siber. Silakan tanyakan hal seperti phishing, malware, kata sandi, atau kerentanan produk.',
+
+    // Batas jumlah quick reply yang dikirim pada endpoint init.
+    'quick_reply_limit' => 6,
+
+    // Batas jumlah pesan riwayat yang dikirim saat sesi dipakai ulang.
+    'history_limit' => 50,
+
+    // Batas panjang satu pesan dari pengguna (dipakai juga oleh validasi).
+    'max_message_length' => 1000,
+
+    // Daftar kata kunci produk untuk mengisi kolom detected_product.
+    // Bersifat sementara sampai task sinkronisasi data kerentanan tersedia.
+    'products' => [
+        'wordpress' => 'WordPress',
+        'joomla' => 'Joomla',
+        'drupal' => 'Drupal',
+        'laravel' => 'Laravel',
+        'php' => 'PHP',
+        'apache' => 'Apache',
+        'nginx' => 'Nginx',
+        'mysql' => 'MySQL',
+        'windows' => 'Windows',
+        'android' => 'Android',
+        'chrome' => 'Google Chrome',
+    ],
+];
