@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Ai\Agents\CyberSecurityAgent;
 use App\Http\Middleware\VerifyChatbotCsrf;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
@@ -30,6 +31,9 @@ class ChatbotMessagesTest extends TestCase
         ChatSession::query()->delete();
         KnowledgeEntry::query()->delete();
         DashboardSetting::where('key', 'chatbot_enabled')->delete();
+
+        // PB004.1: jangan pernah memanggil Gemini sungguhan dari test.
+        CyberSecurityAgent::fake(fn (string $prompt) => 'Jawaban AI untuk: '.$prompt);
     }
 
     // Helper: buat sesi lewat endpoint init dan ambil token + pasangan CSRF-nya.
@@ -80,8 +84,9 @@ class ChatbotMessagesTest extends TestCase
         $this->assertSame('knowledge', $assistant->intent);
         $this->assertIsInt($assistant->response_time_ms);
         $this->assertGreaterThanOrEqual(0, $assistant->response_time_ms);
-        // Belum ada entri knowledge base pada test ini, jadi jawaban memakai fallback.
-        $this->assertTrue($assistant->is_fallback);
+        // PB004.1: jawaban berasal dari agent yang di-fake, bukan fallback keyword.
+        $this->assertSame('Jawaban AI untuk: Apa itu phishing?', $assistant->content);
+        $this->assertFalse($assistant->is_fallback);
 
         // question_count dan last_activity_at ikut diperbarui.
         $this->assertSame(1, ChatSession::firstOrFail()->question_count);
@@ -140,13 +145,8 @@ class ChatbotMessagesTest extends TestCase
         $this->assertSame([], $assistant->sources);
     }
 
-    public function test_jawaban_dari_knowledge_base_tidak_fallback_dan_menyimpan_sumber(): void
+    public function test_jawaban_agent_tidak_fallback_dan_tanpa_sumber_palsu(): void
     {
-        $entry = KnowledgeEntry::create([
-            'title' => 'Phishing',
-            'content' => 'Phishing adalah upaya menipu korban untuk menyerahkan data pribadi.',
-        ]);
-
         $session = $this->initSession();
 
         $this->sendMessage($session, 'Bagaimana cara mengenali phishing?')->assertOk();
@@ -154,7 +154,23 @@ class ChatbotMessagesTest extends TestCase
         $assistant = ChatMessage::where('role', 'assistant')->firstOrFail();
         $this->assertSame('knowledge', $assistant->intent);
         $this->assertFalse($assistant->is_fallback);
-        $this->assertSame($entry->id, $assistant->sources[0]['id']);
+        $this->assertSame([], $assistant->sources);
+    }
+
+    public function test_kegagalan_agent_memberi_respons_cadangan_sementara(): void
+    {
+        CyberSecurityAgent::fake(fn () => throw new \RuntimeException('Gemini tidak tersedia'));
+
+        $session = $this->initSession();
+
+        $this->sendMessage($session, 'Apa itu phishing?')
+            ->assertOk()
+            ->assertJsonPath('success', true);
+
+        $assistant = ChatMessage::where('role', 'assistant')->firstOrFail();
+        $this->assertSame('knowledge', $assistant->intent);
+        $this->assertTrue($assistant->is_fallback);
+        $this->assertSame(config('chatbot.fallback_message'), $assistant->content);
     }
 
     public function test_produk_pada_pertanyaan_terdeteksi(): void
