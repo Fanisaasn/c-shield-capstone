@@ -7,7 +7,6 @@ use App\Models\ChatSession;
 use App\Models\DashboardSetting;
 use App\Models\KnowledgeEntry;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 
 /**
  * Alur percakapan chatbot anonim (PB002 task 18 & 19).
@@ -15,14 +14,20 @@ use Illuminate\Support\Str;
  * PB004.1: jawaban pertanyaan keamanan siber disusun oleh CyberSecurityAgent
  * melalui Gemini. Retrieval knowledge base/embedding akan ditambahkan pada
  * PB005 tanpa mengubah controller maupun format log.
+ *
+ * PB004.2: guardrail topik dipindahkan ke ChatbotTopicGuard. Pesan di luar
+ * topik ditolak sebelum model dipanggil; sisanya diserahkan ke Gemini yang
+ * juga dibekali system prompt guardrail.
  */
 class ChatbotService
 {
     // PB003: MessageGuard meng-escape semua teks yang dikirim ke widget.
     // PB004.1: ChatbotAiResponder menyusun jawaban melalui Gemini.
+    // PB004.2: ChatbotTopicGuard menyaring topik sebelum memanggil model.
     public function __construct(
         private readonly MessageGuard $guard,
         private readonly ChatbotAiResponder $ai,
+        private readonly ChatbotTopicGuard $topics,
     ) {}
 
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
@@ -171,8 +176,8 @@ class ChatbotService
      */
     private function resolveAnswer(ChatSession $session, string $content, ?int $excludeMessageId = null): array
     {
-        $intent = $this->detectIntent($content);
-        $product = $this->detectProduct($content);
+        $intent = $this->topics->classify($content);
+        $product = $this->topics->product($content);
 
         // Pertanyaan di luar topik keamanan siber langsung dijawab dengan arahan topik.
         if ($intent === 'out_of_topic') {
@@ -217,44 +222,6 @@ class ChatbotService
             'sources' => [],
             'is_fallback' => false,
         ];
-    }
-
-    // Klasifikasi intent sederhana: vulnerability / knowledge / out_of_topic.
-    private function detectIntent(string $content): string
-    {
-        $text = Str::lower($content);
-
-        $vulnerabilityKeywords = ['cve-', 'kerentanan', 'vulnerability', 'celah keamanan', 'patch', 'pembaruan keamanan'];
-
-        // Produk yang dikenal juga menandakan pertanyaan kerentanan produk.
-        if (Str::contains($text, $vulnerabilityKeywords) || $this->detectProduct($text) !== null) {
-            return 'vulnerability';
-        }
-
-        $knowledgeKeywords = [
-            'phishing', 'malware', 'ransomware', 'password', 'kata sandi', 'privasi',
-            'data pribadi', 'penipuan', 'hacker', 'peretas', 'virus', 'keamanan', 'akun',
-        ];
-
-        if (Str::contains($text, $knowledgeKeywords)) {
-            return 'knowledge';
-        }
-
-        return 'out_of_topic';
-    }
-
-    // Deteksi produk dari daftar kata kunci di config/chatbot.php.
-    private function detectProduct(string $content): ?string
-    {
-        $text = Str::lower($content);
-
-        foreach (config('chatbot.products', []) as $keyword => $name) {
-            if (str_contains($text, $keyword)) {
-                return $name;
-            }
-        }
-
-        return null;
     }
 
     // Escape judul sumber; URL hanya diteruskan bila http(s) atau path relatif
