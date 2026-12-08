@@ -5,6 +5,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -49,6 +50,22 @@ return Application::configure(basePath: dirname(__DIR__))
                 'message' => "Terlalu banyak permintaan. Silakan coba lagi dalam {$retryAfter} detik.",
                 'retry_after' => $retryAfter,
             ], 429, $headers);
+        });
+
+        // PB003 MessageGuard: respons 422 seragam untuk endpoint chatbot.
+        // "message" berisi kesalahan pertama agar widget bisa langsung menampilkannya.
+        $exceptions->render(function (ValidationException $e, Request $request) {
+            if (! $request->is('api/chatbot/*')) {
+                return null;
+            }
+
+            $errors = $e->errors();
+
+            return response()->json([
+                'success' => false,
+                'message' => collect($errors)->flatten()->first() ?? 'Data yang dikirim tidak valid.',
+                'errors' => $errors,
+            ], 422);
         });
 
         $exceptions->render(function (HttpException $e, Illuminate\Http\Request $request) {

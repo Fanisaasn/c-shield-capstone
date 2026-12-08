@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Middleware\VerifyChatbotCsrf;
 use App\Services\ChatbotService;
+use App\Services\MessageGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -15,7 +16,10 @@ use Illuminate\Support\Str;
 class ChatbotController extends Controller
 {
     // Service diinjeksi lewat constructor agar mudah diganti/diuji.
-    public function __construct(private readonly ChatbotService $chatbot) {}
+    public function __construct(
+        private readonly ChatbotService $chatbot,
+        private readonly MessageGuard $guard,
+    ) {}
 
     /**
      * GET /api/chatbot/init (task 18).
@@ -69,11 +73,9 @@ class ChatbotController extends Controller
             return $this->disabledResponse();
         }
 
-        // Validasi input; panjang maksimal dibaca dari config/chatbot.php.
-        $validated = $request->validate([
-            'session_token' => ['required', 'string'],
-            'message' => ['required', 'string', 'max:'.config('chatbot.max_message_length')],
-        ]);
+        // PB003 MessageGuard: tidak kosong, maks. 500 karakter, lalu disanitasi.
+        // Gagal validasi dilempar sebagai 422 beserta pesan kesalahannya.
+        $validated = $this->guard->validate($request->only(['session_token', 'message']));
 
         // Token harus milik sesi yang masih dikenal.
         $session = $this->chatbot->findSession($validated['session_token']);
