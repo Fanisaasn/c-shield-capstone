@@ -3,12 +3,15 @@ info:
   title: C-SHIELD Chatbot API
   version: 1.0.0
   description: |
-    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1).
+    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1 + PB004.3).
     - `GET /api/chatbot/init` membuat atau melanjutkan sesi anonim, mengirim
       pesan sambutan, quick reply, riwayat, serta mengeset cookie CSRF.
     - `POST /api/chatbot/messages` mengirim pesan dan mencatat percakapan.
       Sejak PB004.1 jawaban disusun oleh CyberSecurityAgent melalui Gemini;
       model dan timeout dibaca dari environment.
+      Sejak PB004.3 kegagalan AI (error/timeout/kuota habis) dijawab dengan
+      pesan cadangan `is_fallback=true` beserta tautan artikel/FAQ terkait
+      pada field `sources`.
 
     Token sesi asli hanya dikirim ke client; database menyimpan hash SHA-256.
     Endpoint POST dilindungi CSRF double-submit (cookie `chatbot_csrf` +
@@ -315,20 +318,26 @@ components:
           nullable: true
 
     Source:
+      description: |
+        Rujukan terkait. Pada jawaban fallback PB004.3, `type` berisi `article`
+        atau `faq`. `url` menunjuk halaman artikel internal/sumber eksternal,
+        dan boleh null bila entri FAQ tidak punya tautan.
       type: object
       properties:
         type:
           type: string
-          example: knowledge_entry
+          enum: [article, faq, knowledge_entry]
+          example: article
         id:
           type: integer
           example: 3
         title:
           type: string
-          example: Phishing
+          example: Mengenali Ciri-Ciri Email dan Pesan Phishing
         url:
           type: string
           nullable: true
+          example: /artikel/mengenali-ciri-ciri-email-dan-pesan-phishing
 
     SessionStats:
       type: object

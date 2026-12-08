@@ -157,7 +157,7 @@ class ChatbotMessagesTest extends TestCase
         $this->assertSame([], $assistant->sources);
     }
 
-    public function test_kegagalan_agent_memberi_respons_cadangan_sementara(): void
+    public function test_kegagalan_agent_memberi_respons_cadangan(): void
     {
         CyberSecurityAgent::fake(fn () => throw new \RuntimeException('Gemini tidak tersedia'));
 
@@ -170,7 +170,7 @@ class ChatbotMessagesTest extends TestCase
         $assistant = ChatMessage::where('role', 'assistant')->firstOrFail();
         $this->assertSame('knowledge', $assistant->intent);
         $this->assertTrue($assistant->is_fallback);
-        $this->assertSame(config('chatbot.fallback_message'), $assistant->content);
+        $this->assertSame(config('chatbot.ai_failure_message'), $assistant->content);
     }
 
     public function test_produk_pada_pertanyaan_terdeteksi(): void

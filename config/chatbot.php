@@ -12,6 +12,17 @@ return [
     // Jawaban ketika pertanyaan masuk topik keamanan tetapi belum ada pengetahuan yang cocok.
     'fallback_message' => 'Maaf, saya belum menemukan jawaban yang cocok untuk pertanyaan itu. Coba gunakan kata kunci lain atau pilih salah satu topik cepat yang tersedia.',
 
+    // PB004.3: jawaban cadangan saat model AI gagal (error/timeout/kuota habis).
+    // Selalu disertai tautan artikel/FAQ terkait lewat field "sources".
+    'ai_failure_message' => 'Maaf, layanan AI sedang tidak dapat menyusun jawaban saat ini. Silakan coba lagi beberapa saat lagi. Sementara itu, Anda dapat membaca artikel atau FAQ berikut:',
+
+    // PB004.3: batas jumlah tautan rujukan pada jawaban cadangan.
+    'fallback' => [
+        'article_limit' => 2,
+        'faq_limit' => 2,
+        'source_limit' => 4,
+    ],
+
     // Jawaban ketika pertanyaan jelas di luar topik keamanan siber.
     'out_of_topic_message' => 'Saya khusus membantu pertanyaan seputar keamanan siber. Silakan tanyakan hal seperti phishing, malware, kata sandi, atau kerentanan produk.',
 

@@ -15,14 +15,19 @@ use Illuminate\Support\Str;
  * PB004.1: jawaban pertanyaan keamanan siber disusun oleh CyberSecurityAgent
  * melalui Gemini. Retrieval knowledge base/embedding akan ditambahkan pada
  * PB005 tanpa mengubah controller maupun format log.
+ *
+ * PB004.3: bila AI gagal (error/timeout/kuota habis), ChatbotFallbackResponder
+ * menyusun jawaban cadangan beserta tautan artikel/FAQ terkait.
  */
 class ChatbotService
 {
     // PB003: MessageGuard meng-escape semua teks yang dikirim ke widget.
     // PB004.1: ChatbotAiResponder menyusun jawaban melalui Gemini.
+    // PB004.3: ChatbotFallbackResponder menangani kegagalan AI.
     public function __construct(
         private readonly MessageGuard $guard,
         private readonly ChatbotAiResponder $ai,
+        private readonly ChatbotFallbackResponder $fallback,
     ) {}
 
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
@@ -188,25 +193,31 @@ class ChatbotService
         try {
             $answer = $this->ai->answer($session, $content, $excludeMessageId);
         } catch (\Throwable $e) {
-            // Jaring pengaman sementara; PB004.3 menambahkan fallback lengkap
-            // beserta tautan artikel/FAQ terkait.
+            // PB004.3: error, timeout, rate limit, atau kuota habis dijawab
+            // dengan pesan cadangan + tautan artikel/FAQ terkait.
             Log::warning('Chatbot AI gagal menyusun jawaban.', [
                 'session_id' => $session->id,
+                'reason' => $this->fallback->reason($e),
                 'exception' => $e::class,
             ]);
 
-            $answer = '';
-        }
-
-        // Model tidak mengembalikan teks: pakai pesan cadangan agar User tetap
-        // mendapat respons yang aman.
-        if ($answer === '') {
             return [
-                'content' => config('chatbot.fallback_message'),
+                ...$this->fallback->answer($content, $product),
                 'intent' => $intent,
                 'detected_product' => $product,
-                'sources' => [],
-                'is_fallback' => true,
+            ];
+        }
+
+        // Model tidak mengembalikan teks: tetap beri jawaban cadangan yang aman.
+        if ($answer === '') {
+            Log::warning('Chatbot AI mengembalikan jawaban kosong.', [
+                'session_id' => $session->id,
+            ]);
+
+            return [
+                ...$this->fallback->answer($content, $product),
+                'intent' => $intent,
+                'detected_product' => $product,
             ];
         }
 
