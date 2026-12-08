@@ -12,7 +12,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 
-    @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @vite([
+    'resources/css/app.css',
+    'resources/js/app.js',
+    'resources/css/chatbot.css',
+    'resources/js/chatbot.js',
+])
 </head>
 <body data-public-motion class="flex min-h-screen flex-col bg-slate-50 font-sans text-navy-900 antialiased">
 
@@ -114,6 +119,8 @@
             </div>
         </div>
     </footer>
+
+    @include('user.partials.chatbot-widget')
 
     @stack('scripts')
 </body>
