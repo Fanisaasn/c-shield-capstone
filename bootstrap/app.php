@@ -1,13 +1,18 @@
 <?php
 
+use App\Http\Middleware\VerifyChatbotCsrf;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        // PB002: route API publik (chatbot) berprefix /api dan tanpa CSRF.
+        api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
@@ -15,8 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->trustProxies(
             at: '*',
-            headers:
-                Request::HEADER_X_FORWARDED_FOR |
+            headers: Request::HEADER_X_FORWARDED_FOR |
                 Request::HEADER_X_FORWARDED_HOST |
                 Request::HEADER_X_FORWARDED_PORT |
                 Request::HEADER_X_FORWARDED_PROTO
@@ -24,9 +28,30 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->redirectGuestsTo(fn () => route('admin.login'));
         $middleware->redirectUsersTo(fn () => route('admin.dashboard'));
+
+        // PB003: alias middleware CSRF khusus endpoint chatbot (double-submit cookie).
+        $middleware->alias([
+            'chatbot.csrf' => VerifyChatbotCsrf::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        $exceptions->render(function (\Symfony\Component\HttpKernel\Exception\HttpException $e, \Illuminate\Http\Request $request) {
+        // PB003: respons 429 konsisten (JSON + pesan) untuk endpoint chatbot.
+        $exceptions->render(function (ThrottleRequestsException $e, Request $request) {
+            if (! $request->is('api/chatbot/*')) {
+                return null;
+            }
+
+            $headers = $e->getHeaders();
+            $retryAfter = (int) ($headers['Retry-After'] ?? 60);
+
+            return response()->json([
+                'success' => false,
+                'message' => "Terlalu banyak permintaan. Silakan coba lagi dalam {$retryAfter} detik.",
+                'retry_after' => $retryAfter,
+            ], 429, $headers);
+        });
+
+        $exceptions->render(function (HttpException $e, Illuminate\Http\Request $request) {
             if ($e->getStatusCode() === 419) {
                 if ($request->expectsJson()) {
                     return response()->json(['message' => 'CSRF token mismatch. Sesi telah kedaluwarsa.'], 419);

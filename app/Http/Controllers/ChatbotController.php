@@ -1,0 +1,112 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Http\Middleware\VerifyChatbotCsrf;
+use App\Services\ChatbotService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+
+/**
+ * Endpoint publik chatbot anonim (PB002).
+ * Route didaftarkan di routes/api.php sehingga tidak memakai CSRF grup web.
+ */
+class ChatbotController extends Controller
+{
+    // Service diinjeksi lewat constructor agar mudah diganti/diuji.
+    public function __construct(private readonly ChatbotService $chatbot) {}
+
+    /**
+     * GET /api/chatbot/init (task 18).
+     * Membuat sesi anonim baru, atau melanjutkan sesi lama bila token dikirim.
+     */
+    public function init(Request $request): JsonResponse
+    {
+        // Balas 503 bila chatbot dinonaktifkan admin.
+        if (! $this->chatbot->isEnabled()) {
+            return $this->disabledResponse();
+        }
+
+        // Token dari query string hanya untuk melanjutkan sesi yang sudah ada.
+        $existingToken = $request->query('session_token');
+
+        [$session, $rawToken] = $this->chatbot->startSession(
+            is_string($existingToken) ? $existingToken : null
+        );
+
+        // PB003: buat token CSRF double-submit. Nilai yang sama dikirim lewat
+        // cookie dan payload JSON; client wajib mengirimnya di header saat POST.
+        $csrfToken = Str::random(40);
+
+        $payload = $this->chatbot->sessionPayload($session, $rawToken);
+        $payload['csrf_token'] = $csrfToken;
+
+        return response()->json([
+            'success' => true,
+            'data' => $payload,
+        ])->withCookie(cookie(
+            name: VerifyChatbotCsrf::COOKIE,
+            value: $csrfToken,
+            minutes: 120,
+            path: '/',
+            domain: null,
+            secure: app()->environment('production'),
+            httpOnly: false, // harus bisa dibaca widget JavaScript
+            raw: false,
+            sameSite: 'lax', // tahan request lintas situs, tetap jalan untuk fetch same-site
+        ));
+    }
+
+    /**
+     * POST /api/chatbot/messages (task 19).
+     * Menyimpan pertanyaan User, menyusun jawaban, dan mencatat keduanya ke chat_messages.
+     */
+    public function messages(Request $request): JsonResponse
+    {
+        // Endpoint pesan juga ditutup saat chatbot dinonaktifkan.
+        if (! $this->chatbot->isEnabled()) {
+            return $this->disabledResponse();
+        }
+
+        // Validasi input; panjang maksimal dibaca dari config/chatbot.php.
+        $validated = $request->validate([
+            'session_token' => ['required', 'string'],
+            'message' => ['required', 'string', 'max:'.config('chatbot.max_message_length')],
+        ]);
+
+        // Token harus milik sesi yang masih dikenal.
+        $session = $this->chatbot->findSession($validated['session_token']);
+
+        if ($session === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Sesi chatbot tidak ditemukan atau sudah berakhir.',
+            ], 404);
+        }
+
+        // Simpan percakapan dan ambil pesan jawaban untuk dikirim ke client.
+        [, $reply] = $this->chatbot->handleMessage($session, $validated['message']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'message' => $this->chatbot->messagePayload($reply),
+                // Statistik ringkas supaya widget bisa menampilkan jumlah pertanyaan.
+                'session' => [
+                    'question_count' => $session->question_count,
+                    'last_activity_at' => $session->last_activity_at?->toIso8601String(),
+                ],
+            ],
+        ]);
+    }
+
+    // Response standar saat chatbot nonaktif (dipakai kedua endpoint).
+    private function disabledResponse(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'Chatbot sedang tidak aktif.',
+        ], 503);
+    }
+}

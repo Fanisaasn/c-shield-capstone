@@ -1,0 +1,364 @@
+openapi: 3.0.3
+info:
+  title: C-SHIELD Chatbot API
+  version: 1.0.0
+  description: |
+    API chatbot anonim C-SHIELD (PB002 + PB003).
+    - `GET /api/chatbot/init` membuat atau melanjutkan sesi anonim, mengirim
+      pesan sambutan, quick reply, riwayat, serta mengeset cookie CSRF.
+    - `POST /api/chatbot/messages` mengirim pesan dan mencatat percakapan.
+
+    Token sesi asli hanya dikirim ke client; database menyimpan hash SHA-256.
+    Endpoint POST dilindungi CSRF double-submit (cookie `chatbot_csrf` +
+    header `X-CSRF-TOKEN`) dan rate limit per sesi/IP.
+servers:
+  - url: /
+    description: Server saat ini (prefix /api sudah termasuk pada path)
+
+tags:
+  - name: Chatbot
+    description: Percakapan chatbot anonim
+
+paths:
+  /api/chatbot/init:
+    get:
+      tags: [Chatbot]
+      operationId: chatbotInit
+      summary: Mulai atau lanjutkan sesi chatbot anonim
+      description: |
+        Membuat sesi baru bila tidak ada token, atau melanjutkan sesi lama bila
+        `session_token` valid. Response selalu mengeset cookie `chatbot_csrf`
+        (SameSite=Lax, tidak HttpOnly) dan mengembalikan nilai yang sama di
+        `data.csrf_token` untuk dipakai pada header request POST berikutnya.
+
+        Rate limit: 20 permintaan/menit per IP.
+      parameters:
+        - name: session_token
+          in: query
+          required: false
+          description: Token sesi dari response init sebelumnya.
+          schema:
+            type: string
+            example: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+      responses:
+        '200':
+          description: Sesi dibuat atau dilanjutkan.
+          headers:
+            Set-Cookie:
+              description: Cookie `chatbot_csrf=<token>; Path=/; SameSite=Lax`
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InitResponse'
+              example:
+                success: true
+                data:
+                  session_token: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+                  csrf_token: 5vJ8mQ2rT9wX4yZ1aB3cD6eF0gH7iK2lM5nO8pQ1r
+                  welcome_message: Halo! Saya C-SHIELD Bot, asisten keamanan siber.
+                  quick_replies:
+                    - id: 1
+                      label: Apa itu phishing?
+                  history: []
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+  /api/chatbot/messages:
+    post:
+      tags: [Chatbot]
+      operationId: chatbotMessages
+      summary: Kirim pesan dan dapatkan jawaban chatbot
+      description: |
+        Menyimpan pertanyaan pengguna beserta jawaban bot ke `chat_messages`,
+        lengkap dengan `intent`, `detected_product`, `sources`, `is_fallback`,
+        dan `response_time_ms`.
+
+        Rate limit: 30 permintaan/menit per `session_token` dan 60 permintaan/menit
+        per IP.
+      security:
+        - ChatbotCsrfCookie: []
+          ChatbotCsrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageRequest'
+            example:
+              session_token: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+              message: Apa itu phishing?
+      responses:
+        '200':
+          description: Pesan tersimpan dan jawaban dihasilkan.
+          headers:
+            X-RateLimit-Limit:
+              description: Batas permintaan pada jendela waktu berjalan.
+              schema:
+                type: integer
+            X-RateLimit-Remaining:
+              description: Sisa permintaan pada jendela waktu berjalan.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageResponse'
+        '404':
+          description: Token sesi tidak dikenal atau sudah berakhir.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Sesi chatbot tidak ditemukan atau sudah berakhir.
+        '419':
+          description: |
+            CSRF token tidak ada atau tidak cocok. Client harus mengirim cookie
+            `chatbot_csrf` dan header `X-CSRF-TOKEN` dengan nilai yang sama.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: CSRF token mismatch. Muat ulang halaman chatbot lalu coba lagi.
+        '422':
+          description: Validasi input gagal (`session_token` kosong atau `message` kosong/lebih dari 1000 karakter).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    ChatbotCsrfCookie:
+      type: apiKey
+      in: cookie
+      name: chatbot_csrf
+      description: Cookie yang diset oleh `GET /api/chatbot/init`.
+    ChatbotCsrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-TOKEN
+      description: Nilai yang sama dengan cookie `chatbot_csrf`.
+
+  responses:
+    TooManyRequests:
+      description: Batas permintaan terlampaui.
+      headers:
+        Retry-After:
+          description: Detik sampai permintaan boleh dicoba lagi.
+          schema:
+            type: integer
+        X-RateLimit-Limit:
+          schema:
+            type: integer
+        X-RateLimit-Remaining:
+          schema:
+            type: integer
+        X-RateLimit-Reset:
+          description: Unix timestamp kapan kuota direset.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/RateLimitErrorResponse'
+          example:
+            success: false
+            message: Terlalu banyak permintaan. Silakan coba lagi dalam 60 detik.
+            retry_after: 60
+
+    ServiceUnavailable:
+      description: Chatbot sedang dinonaktifkan admin.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            message: Chatbot sedang tidak aktif.
+
+  schemas:
+    InitResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          $ref: '#/components/schemas/SessionData'
+
+    SessionData:
+      type: object
+      required: [session_token, csrf_token, welcome_message, quick_replies, history]
+      properties:
+        session_token:
+          type: string
+          description: Token asli sesi anonim (64 karakter hex). Simpan di memori/browser saja.
+          example: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+        csrf_token:
+          type: string
+          description: Nilai yang harus dikirim di header `X-CSRF-TOKEN` pada POST.
+          example: 5vJ8mQ2rT9wX4yZ1aB3cD6eF0gH7iK2lM5nO8pQ1r
+        welcome_message:
+          type: string
+          example: Halo! Saya C-SHIELD Bot, asisten keamanan siber.
+        quick_replies:
+          type: array
+          items:
+            $ref: '#/components/schemas/QuickReply'
+        history:
+          type: array
+          description: Pesan lama pada sesi yang dilanjutkan (kosong untuk sesi baru).
+          items:
+            $ref: '#/components/schemas/ChatMessage'
+
+    QuickReply:
+      type: object
+      required: [id, label]
+      properties:
+        id:
+          type: integer
+          example: 1
+        label:
+          type: string
+          example: Apa itu phishing?
+
+    MessageRequest:
+      type: object
+      required: [session_token, message]
+      properties:
+        session_token:
+          type: string
+          example: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+        message:
+          type: string
+          minLength: 1
+          maxLength: 1000
+          example: Apa itu phishing?
+
+    MessageResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [message, session]
+          properties:
+            message:
+              $ref: '#/components/schemas/ChatMessage'
+            session:
+              $ref: '#/components/schemas/SessionStats'
+
+    ChatMessage:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 12
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+        intent:
+          type: string
+          nullable: true
+          enum: [knowledge, vulnerability, out_of_topic, fallback]
+          description: Null untuk pesan User yang belum diklasifikasi.
+        detected_product:
+          type: string
+          nullable: true
+          example: WordPress
+        sources:
+          type: array
+          items:
+            $ref: '#/components/schemas/Source'
+        is_fallback:
+          type: boolean
+        response_time_ms:
+          type: integer
+          nullable: true
+          example: 842
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    Source:
+      type: object
+      properties:
+        type:
+          type: string
+          example: knowledge_entry
+        id:
+          type: integer
+          example: 3
+        title:
+          type: string
+          example: Phishing
+        url:
+          type: string
+          nullable: true
+
+    SessionStats:
+      type: object
+      properties:
+        question_count:
+          type: integer
+          example: 1
+        last_activity_at:
+          type: string
+          format: date-time
+          nullable: true
+
+    ErrorResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+
+    RateLimitErrorResponse:
+      type: object
+      required: [success, message, retry_after]
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Terlalu banyak permintaan. Silakan coba lagi dalam 60 detik.
+        retry_after:
+          type: integer
+          example: 60
+
+    ValidationErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: The message field is required.
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
