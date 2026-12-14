@@ -18,16 +18,24 @@ use Illuminate\Support\Str;
  *
  * PB004.3: bila AI gagal (error/timeout/kuota habis), ChatbotFallbackResponder
  * menyusun jawaban cadangan beserta tautan artikel/FAQ terkait.
+ *
+ * PB007: RetrievalService mencari bahan knowledge base yang relevan sebelum
+ * model dipanggil. Bila bahan ditemukan, pertanyaan yang tidak cocok dengan
+ * daftar kata kunci tetap dijawab (intent dipromosikan menjadi knowledge).
+ * Tanpa bahan, chatbot menjawab "tidak tersedia" untuk topik keamanan atau
+ * pesan out-of-topic untuk pertanyaan di luar topik.
  */
 class ChatbotService
 {
     // PB003: MessageGuard meng-escape semua teks yang dikirim ke widget.
     // PB004.1: ChatbotAiResponder menyusun jawaban melalui Gemini.
     // PB004.3: ChatbotFallbackResponder menangani kegagalan AI.
+    // PB007: RetrievalService menyiapkan bahan RAG.
     public function __construct(
         private readonly MessageGuard $guard,
         private readonly ChatbotAiResponder $ai,
         private readonly ChatbotFallbackResponder $fallback,
+        private readonly RetrievalService $retrieval,
     ) {}
 
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
@@ -179,10 +187,41 @@ class ChatbotService
         $intent = $this->detectIntent($content);
         $product = $this->detectProduct($content);
 
-        // Pertanyaan di luar topik keamanan siber langsung dijawab dengan arahan topik.
-        if ($intent === 'out_of_topic') {
+        // PB007: cari bahan lebih dulu, lalu putuskan out_of_topic. Urutan ini
+        // membuat pertanyaan seperti "apakah aman memakai Wi-Fi publik?" tetap
+        // dijawab dari knowledge base walau tidak memuat kata kunci intent.
+        try {
+            $context = $this->retrieval->retrieve($content);
+        } catch (\Throwable $e) {
+            // Embedding/pencarian gagal. Pertanyaan yang jelas di luar topik
+            // tidak perlu bahan, sedangkan pertanyaan keamanan memakai fallback.
+            Log::warning('Chatbot retrieval gagal menyiapkan konteks.', [
+                'session_id' => $session->id,
+                'reason' => $this->fallback->reason($e),
+                'exception' => $e::class,
+            ]);
+
+            if ($intent === 'out_of_topic') {
+                return $this->outOfTopicAnswer($intent, $product);
+            }
+
             return [
-                'content' => config('chatbot.out_of_topic_message'),
+                ...$this->fallback->answer($content, $product),
+                'intent' => $intent,
+                'detected_product' => $product,
+            ];
+        }
+
+        // Tidak ada bahan dengan skor di atas ambang.
+        if ($context === []) {
+            if ($intent === 'out_of_topic') {
+                return $this->outOfTopicAnswer($intent, $product);
+            }
+
+            // Pertanyaan masih seputar keamanan siber tetapi belum ada bahan:
+            // jawab "tidak tersedia" tanpa memanggil model.
+            return [
+                'content' => (string) config('chatbot.rag.no_context_message'),
                 'intent' => $intent,
                 'detected_product' => $product,
                 'sources' => [],
@@ -190,8 +229,14 @@ class ChatbotService
             ];
         }
 
+        // PB007: bahan relevan ditemukan, jadi pertanyaan yang tidak cocok
+        // dengan daftar kata kunci tetap dijawab sebagai pertanyaan knowledge.
+        if ($intent === 'out_of_topic') {
+            $intent = 'knowledge';
+        }
+
         try {
-            $answer = $this->ai->answer($session, $content, $excludeMessageId);
+            $answer = $this->ai->answer($session, $content, $excludeMessageId, $context);
         } catch (\Throwable $e) {
             // PB004.3: error, timeout, rate limit, atau kuota habis dijawab
             // dengan pesan cadangan + tautan artikel/FAQ terkait.
@@ -209,7 +254,7 @@ class ChatbotService
         }
 
         // Model tidak mengembalikan teks: tetap beri jawaban cadangan yang aman.
-        if ($answer === '') {
+        if ($answer['content'] === '') {
             Log::warning('Chatbot AI mengembalikan jawaban kosong.', [
                 'session_id' => $session->id,
             ]);
@@ -222,11 +267,23 @@ class ChatbotService
         }
 
         return [
-            'content' => $answer,
+            'content' => $answer['content'],
+            'intent' => $intent,
+            'detected_product' => $product,
+            'sources' => $answer['sources'],
+            'is_fallback' => $answer['is_fallback'],
+        ];
+    }
+
+    // Jawaban untuk pertanyaan yang jelas di luar topik keamanan siber.
+    private function outOfTopicAnswer(string $intent, ?string $product): array
+    {
+        return [
+            'content' => (string) config('chatbot.out_of_topic_message'),
             'intent' => $intent,
             'detected_product' => $product,
             'sources' => [],
-            'is_fallback' => false,
+            'is_fallback' => true,
         ];
     }
 
@@ -242,9 +299,15 @@ class ChatbotService
             return 'vulnerability';
         }
 
+        // PB007: daftar diperluas agar label intent lebih akurat. Keputusan
+        // menjawab tetap memakai hasil retrieval, bukan daftar kata kunci ini.
         $knowledgeKeywords = [
-            'phishing', 'malware', 'ransomware', 'password', 'kata sandi', 'privasi',
-            'data pribadi', 'penipuan', 'hacker', 'peretas', 'virus', 'keamanan', 'akun',
+            'phishing', 'phising', 'malware', 'ransomware', 'trojan', 'spyware', 'virus',
+            'password', 'kata sandi', 'sandi', 'otp', 'autentikasi', 'verifikasi',
+            'privasi', 'data pribadi', 'kebocoran data', 'enkripsi',
+            'penipuan', 'scam', 'hacker', 'peretas', 'peretasan',
+            'keamanan', 'akun', 'email', 'surel', 'tautan', 'link',
+            'wifi', 'wi-fi', 'sql injection', 'xss', 'ddos', 'firewall',
         ];
 
         if (Str::contains($text, $knowledgeKeywords)) {
