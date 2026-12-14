@@ -10,10 +10,12 @@ use App\Models\ChatSession;
 use App\Models\DashboardSetting;
 use App\Models\KnowledgeEntry;
 use App\Services\ChatbotFallbackResponder;
+use App\Services\RetrievalService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Str;
 use Laravel\Ai\Exceptions\InsufficientCreditsException;
 use Laravel\Ai\Exceptions\ProviderConnectionException;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 /**
@@ -34,6 +36,21 @@ class ChatbotFallbackTest extends TestCase
         ChatSession::query()->delete();
         KnowledgeEntry::query()->delete();
         DashboardSetting::where('key', 'chatbot_enabled')->delete();
+
+        // PB007: retrieval selalu menyediakan bahan agar pengujian mencapai
+        // pemanggilan AI (yang kemudian gagal dan memicu fallback).
+        $this->mock(RetrievalService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('retrieve')->andReturn([[
+                'chunk_id' => 1,
+                'knowledge_entry_id' => 1,
+                'title' => 'Mengenali Phishing',
+                'content' => 'Phishing adalah upaya penipuan untuk mencuri data pribadi.',
+                'source_url' => '/artikel/mengenali-phishing',
+                'source_type' => 'article',
+                'source_id' => 1,
+                'score' => 0.91,
+            ]]);
+        });
     }
 
     // Helper: buat sesi lewat endpoint init dan ambil token + pasangan CSRF-nya.
