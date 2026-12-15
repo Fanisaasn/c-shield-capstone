@@ -26,7 +26,7 @@ class WebinarController extends Controller
             ->orderByRaw('webinar_date < ? ASC', [$now])
             ->orderByRaw('CASE WHEN webinar_date >= ? THEN webinar_date END ASC', [$now])
             ->orderByDesc('webinar_date')
-            ->paginate(9)
+            ->paginate(12)
             ->withQueryString();
 
         return view('user.webinars.index', compact('webinars', 'search'));

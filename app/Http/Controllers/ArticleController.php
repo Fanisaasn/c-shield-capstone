@@ -20,7 +20,7 @@ class ArticleController extends Controller
             ->where('is_published', true)
             ->when($search !== '', fn ($query) => $query->whereLike('title', '%'.$search.'%'))
             ->latest('published_at')
-            ->paginate(9)
+            ->paginate(12)
             ->withQueryString();
 
         return view('user.articles.index', compact('articles', 'search'));
