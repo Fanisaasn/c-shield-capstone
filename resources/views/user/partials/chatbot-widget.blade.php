@@ -6,7 +6,10 @@
     Hanya markup + class Tailwind. Style khusus ada di resources/css/chatbot.css,
     perilaku ada di resources/js/chatbot.js.
 --}}
-<div id="chatbot-root" data-chatbot class="fixed bottom-6 right-6 z-[60] flex flex-col items-end gap-5">
+<div id="chatbot-root" data-chatbot
+     data-init-url="{{ url('/api/chatbot/init') }}"
+     data-messages-url="{{ url('/api/chatbot/messages') }}"
+     class="fixed bottom-6 right-6 z-[60] flex flex-col items-end gap-5">
 
     {{-- JENDELA CHAT --}}
     <section id="chatbot-window"
