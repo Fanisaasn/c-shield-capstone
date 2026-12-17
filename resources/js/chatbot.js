@@ -2,8 +2,9 @@
  * C-SHIELD Chatbot Widget (PB006 + PB008)
  * Terhubung ke API sesuai kontrak docs/openapi/chatbot.yaml:
  *
- *   GET  /api/chatbot/init      -> sesi anonim, sambutan, quick reply, riwayat, cookie CSRF
- *   POST /api/chatbot/messages  -> kirim pesan (CSRF double-submit: cookie chatbot_csrf + header X-CSRF-TOKEN)
+ *   GET   /api/chatbot/init                       -> sesi anonim, sambutan, quick reply, riwayat, cookie CSRF
+ *   POST  /api/chatbot/messages                   -> kirim pesan (CSRF double-submit: cookie chatbot_csrf + header X-CSRF-TOKEN)
+ *   PATCH /api/chatbot/messages/{id}/rating       -> nilai jawaban (PB010)
  *
  * URL endpoint dibaca dari atribut data-init-url / data-messages-url pada #chatbot-root.
  */
@@ -29,6 +30,9 @@ const SOURCE_TYPE_LABEL = {
     flyer: 'Flyer',
     webinar: 'Webinar',
 };
+
+// PB010: rating dari API dipetakan ke tombol feedback di template.
+const RATING_BUTTON = { helpful: 'up', not_helpful: 'down' };
 
 const ERROR_TEXT = {
     timeout: 'Server terlalu lama merespons. Silakan coba lagi sebentar lagi.',
@@ -180,6 +184,16 @@ function initChatbot() {
         }, 1000);
     }
 
+    /* rating jawaban (PB010) */
+
+    // Tandai tombol yang dipilih sesuai nilai rating tersimpan ('' = belum dinilai).
+    function paintFeedback(feedback, rating) {
+        const active = RATING_BUTTON[rating] ?? '';
+        feedback.querySelectorAll('[data-feedback-btn]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.feedbackBtn === active ? 'true' : 'false');
+        });
+    }
+
     /* render pesan */
 
     function scrollToBottom() {
@@ -255,14 +269,19 @@ function initChatbot() {
             });
         }
 
-        if (withFeedback && !message.is_fallback) {
+        // PB010: tombol rating hanya untuk jawaban assistant yang tersimpan
+        // (punya id), bukan fallback, dan bukan bubble pemberitahuan.
+        if (withFeedback && message.id && !message.is_fallback && message.role !== 'user') {
             const feedback = node.querySelector('[data-feedback]');
             feedback.hidden = false;
+            feedback.dataset.messageId = String(message.id);
+            feedback.dataset.rating = message.rating ?? '';
+            paintFeedback(feedback, message.rating ?? null);
+
             feedback.querySelectorAll('[data-feedback-btn]').forEach((btn) => {
                 btn.addEventListener('click', () => {
-                    feedback.querySelectorAll('[data-feedback-btn]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-                    btn.setAttribute('aria-pressed', 'true');
-                    // Kontrak API belum punya endpoint feedback: hanya tampilan untuk saat ini.
+                    const rating = btn.dataset.feedbackBtn === 'up' ? 'helpful' : 'not_helpful';
+                    submitRating(message.id, rating, feedback);
                 });
             });
         }
@@ -292,20 +311,75 @@ function initChatbot() {
         return data;
     }
 
-    /** POST /api/chatbot/messages -- bila CSRF kedaluwarsa (419), segarkan lewat init lalu coba sekali lagi. */
-    async function postMessage(text, canRetry = true) {
+    /**
+     * Kirim request ber-CSRF. Bila CSRF kedaluwarsa (419), segarkan lewat init
+     * lalu coba sekali lagi dengan token terbaru.
+     */
+    async function sendWithCsrf(url, method, payloadFn, canRetry = true) {
         try {
-            return await request(urls.messages, {
-                method: 'POST',
+            return await request(url, {
+                method,
                 headers: { 'X-CSRF-TOKEN': session.csrf },
-                json: { session_token: session.token, message: text },
+                json: payloadFn(),
             });
         } catch (error) {
             if (error instanceof ApiError && error.status === 419 && canRetry) {
                 await fetchSession(session.token);
-                return postMessage(text, false);
+                return sendWithCsrf(url, method, payloadFn, false);
             }
             throw error;
+        }
+    }
+
+    /** POST /api/chatbot/messages */
+    function postMessage(text) {
+        return sendWithCsrf(urls.messages, 'POST', () => ({ session_token: session.token, message: text }));
+    }
+
+    /** PATCH /api/chatbot/messages/{id}/rating (PB010) -- simpan/ubah rating jawaban. */
+    async function submitRating(messageId, rating, feedback) {
+        if (!session) return;
+
+        // Pilihan yang sama tidak perlu dikirim ulang.
+        if (feedback.dataset.rating === rating) return;
+
+        const buttons = feedback.querySelectorAll('[data-feedback-btn]');
+        const errorEl = feedback.querySelector('[data-feedback-error]');
+        const previous = feedback.dataset.rating ?? '';
+
+        buttons.forEach((btn) => { btn.disabled = true; });
+        errorEl.hidden = true;
+        errorEl.textContent = '';
+
+        try {
+            const body = await sendWithCsrf(`${urls.messages}/${messageId}/rating`, 'PATCH', () => ({
+                session_token: session.token,
+                rating,
+            }));
+            const saved = body.data?.rating ?? rating;
+            feedback.dataset.rating = saved;
+            paintFeedback(feedback, saved);
+        } catch (error) {
+            const apiError = error instanceof ApiError ? error : new ApiError(-1, null);
+
+            if (apiError.status === 404) {
+                // Sesi/pesan sudah tidak dikenal: mulai sesi baru seperti pada kirim pesan.
+                await startSession({ fresh: true, notice: ERROR_TEXT.expired });
+                return;
+            }
+
+            if (apiError.status === 503) {
+                showApiError(apiError);
+            } else {
+                errorEl.textContent = apiError.body?.message || 'Gagal menyimpan penilaian. Silakan coba lagi.';
+                errorEl.hidden = false;
+            }
+
+            // Kembalikan tampilan ke pilihan terakhir yang tersimpan di server.
+            feedback.dataset.rating = previous;
+            paintFeedback(feedback, previous);
+        } finally {
+            buttons.forEach((btn) => { btn.disabled = false; });
         }
     }
 
@@ -357,10 +431,12 @@ function initChatbot() {
             if (notice) addNotice(notice, 'warning');
 
             if (history.length) {
+                // Riwayat jawaban assistant tetap menampilkan tombol rating (PB010)
+                // agar pilihan lama bisa dilihat dan diubah selama sesi berlangsung.
                 history.forEach((m) =>
                     m.role === 'user'
                         ? addUserMessage(decodeEntities(m.content))
-                        : addBotMessage(m, { withFeedback: false }),
+                        : addBotMessage(m),
                 );
             } else {
                 addBotMessage(
