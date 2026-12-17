@@ -31,6 +31,12 @@ const SOURCE_TYPE_LABEL = {
     webinar: 'Webinar',
 };
 
+// PB011: sumber eksternal (bukan konten portal) memakai label sendiri.
+const EXTERNAL_SOURCE_LABEL = {
+    vulnerability: 'Database kerentanan (NVD/CISA)',
+    bssn: 'Peringatan BSSN',
+};
+
 // PB010: rating dari API dipetakan ke tombol feedback di template.
 const RATING_BUTTON = { helpful: 'up', not_helpful: 'down' };
 
@@ -254,7 +260,7 @@ function initChatbot() {
                 const card = tpl.source.content.firstElementChild.cloneNode(true);
                 card.querySelector('[data-title]').textContent = decodeEntities(src.title);
                 card.querySelector('[data-meta]').textContent =
-                    'Portal C-SHIELD · ' + (SOURCE_TYPE_LABEL[src.type] ?? 'Sumber');
+                    EXTERNAL_SOURCE_LABEL[src.type] ?? 'Portal C-SHIELD · ' + (SOURCE_TYPE_LABEL[src.type] ?? 'Sumber');
 
                 if (src.url) {
                     card.href = src.url;

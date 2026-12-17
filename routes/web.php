@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\WebinarRegistrationController as AdminWebinarRegistrationController;
 use App\Http\Controllers\Admin\EditDashboardController as AdminEditDashboardController;
 use App\Http\Controllers\Admin\EditorUploadController as AdminEditorUploadController;
+use App\Http\Controllers\Admin\VulnerabilitySyncController as AdminVulnerabilitySyncController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\FlyerController;
 use App\Http\Controllers\HomeController;
@@ -107,5 +108,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('edit-dashboard/slides/{slide}', [AdminEditDashboardController::class, 'destroySlide'])->name('edit-dashboard.slides.destroy');
         Route::patch('edit-dashboard/slides/{slide}/toggle', [AdminEditDashboardController::class, 'toggleSlide'])->name('edit-dashboard.slides.toggle');
         Route::post('edit-dashboard/slides/reorder', [AdminEditDashboardController::class, 'reorderSlides'])->name('edit-dashboard.slides.reorder');
+
+        // PB011: sync manual data kerentanan CISA KEV & NVD (202 Accepted, berjalan di antrean).
+        Route::post('chatbot/vulnerabilities/sync', [AdminVulnerabilitySyncController::class, 'store'])
+            ->middleware('throttle:6,1')
+            ->name('chatbot.vulnerabilities.sync');
     });
 });

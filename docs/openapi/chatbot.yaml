@@ -465,12 +465,14 @@ components:
         atau `knowledge_entry` (entri manual/materi pembelajaran), diambil dari
         bahan yang benar-benar dipakai menyusun jawaban. `url` menunjuk halaman
         artikel internal/sumber eksternal, dan boleh null bila entri tidak
-        punya tautan.
+        punya tautan. Pada jawaban kerentanan PB011, `type` berisi
+        `vulnerability` (CVE dari CISA KEV/NVD, `url` ke halaman detail CVE)
+        atau `bssn` (peringatan BSSN).
       type: object
       properties:
         type:
           type: string
-          enum: [article, faq, flyer, knowledge_entry]
+          enum: [article, faq, flyer, knowledge_entry, vulnerability, bssn]
           example: article
         id:
           type: integer
