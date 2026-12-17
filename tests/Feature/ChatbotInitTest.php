@@ -100,15 +100,69 @@ class ChatbotInitTest extends TestCase
 
     public function test_init_hanya_mengirim_quick_reply_aktif_dan_berurutan(): void
     {
-        KnowledgeEntry::create(['title' => 'Kedua', 'content' => 'Isi', 'is_quick_reply' => true, 'sort_order' => 2]);
-        KnowledgeEntry::create(['title' => 'Pertama', 'content' => 'Isi', 'is_quick_reply' => true, 'sort_order' => 1]);
-        KnowledgeEntry::create(['title' => 'Nonaktif', 'content' => 'Isi', 'is_quick_reply' => true, 'is_active' => false]);
-        KnowledgeEntry::create(['title' => 'Bukan Quick Reply', 'content' => 'Isi']);
+        KnowledgeEntry::create(['title' => 'Kedua', 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true, 'sort_order' => 2]);
+        KnowledgeEntry::create(['title' => 'Pertama', 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true, 'sort_order' => 1]);
+        KnowledgeEntry::create(['title' => 'Nonaktif', 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true, 'is_active' => false]);
+        KnowledgeEntry::create(['title' => 'Bukan Quick Reply', 'content' => 'Isi', 'type' => 'faq']);
 
         $labels = collect($this->getJson('/api/chatbot/init')->json('data.quick_replies'))
             ->pluck('label')
             ->all();
 
         $this->assertSame(['Pertama', 'Kedua'], $labels);
+    }
+
+    // PB009: tombol quick reply hanya berasal dari FAQ, bukan konten artikel/materi.
+    public function test_init_hanya_mengirim_quick_reply_dari_faq(): void
+    {
+        KnowledgeEntry::create(['title' => 'Apa itu phishing?', 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true]);
+        KnowledgeEntry::create(['title' => 'Artikel Phishing', 'content' => 'Isi', 'type' => 'content', 'is_quick_reply' => true]);
+
+        $replies = $this->getJson('/api/chatbot/init')->json('data.quick_replies');
+
+        $this->assertSame(['Apa itu phishing?'], array_column($replies, 'label'));
+        $this->assertSame(['id', 'label'], array_keys($replies[0]));
+    }
+
+    public function test_init_membatasi_jumlah_quick_reply(): void
+    {
+        config(['chatbot.quick_reply_limit' => 2]);
+
+        foreach (range(1, 4) as $i) {
+            KnowledgeEntry::create(['title' => "FAQ {$i}", 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true, 'sort_order' => $i]);
+        }
+
+        $labels = array_column($this->getJson('/api/chatbot/init')->json('data.quick_replies'), 'label');
+
+        $this->assertSame(['FAQ 1', 'FAQ 2'], $labels);
+    }
+
+    // Label di-escape oleh MessageGuard sebelum dikirim ke widget.
+    public function test_init_meng_escape_label_quick_reply(): void
+    {
+        KnowledgeEntry::create(['title' => '<b>Apa itu XSS?</b>', 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true]);
+
+        $label = $this->getJson('/api/chatbot/init')->json('data.quick_replies.0.label');
+
+        $this->assertStringNotContainsString('<b>', $label);
+    }
+
+    // PB009: tombol quick reply mengirim labelnya sebagai pertanyaan biasa.
+    public function test_label_quick_reply_bisa_dikirim_sebagai_pesan(): void
+    {
+        KnowledgeEntry::create(['title' => 'Apa itu phishing?', 'content' => 'Isi', 'type' => 'faq', 'is_quick_reply' => true]);
+
+        $init = $this->getJson('/api/chatbot/init');
+        $label = $init->json('data.quick_replies.0.label');
+
+        $this->withCredentials()
+            ->withUnencryptedCookie(VerifyChatbotCsrf::COOKIE, $init->json('data.csrf_token'))
+            ->withHeader(VerifyChatbotCsrf::HEADER, $init->json('data.csrf_token'))
+            ->postJson('/api/chatbot/messages', [
+                'session_token' => $init->json('data.session_token'),
+                'message' => $label,
+            ])->assertOk();
+
+        $this->assertDatabaseHas('chat_messages', ['role' => 'user', 'content' => 'Apa itu phishing?']);
     }
 }

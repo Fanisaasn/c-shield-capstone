@@ -93,14 +93,12 @@ class ChatbotService
         ];
     }
 
-    // Quick reply diambil dari entri knowledge base yang aktif dan ditandai quick reply.
+    // PB009: quick reply hanya dari FAQ yang aktif dan ditandai is_quick_reply,
+    // urut sort_order lalu id (scope KnowledgeEntry::quickReplies).
     public function quickReplies(): array
     {
         return KnowledgeEntry::query()
-            ->where('is_quick_reply', true)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('id')
+            ->quickReplies()
             ->limit((int) config('chatbot.quick_reply_limit'))
             ->get(['id', 'title'])
             ->map(fn (KnowledgeEntry $entry) => [

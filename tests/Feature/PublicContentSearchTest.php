@@ -19,7 +19,8 @@ class PublicContentSearchTest extends TestCase
         foreach (['videos' => '/video', 'flyers' => '/flyer', 'webinars' => '/webinar', 'articles' => '/artikel'] as $table => $url) {
             DB::statement("CREATE TABLE {$table} (id INTEGER PRIMARY KEY, title TEXT, description TEXT,
                 slug TEXT, is_published INTEGER, published_at TEXT, webinar_date TEXT, speaker TEXT)");
-            for ($id = 1; $id <= 12; $id++) {
+            // 15 baris: 13 judul "Siber" yang terbit, lebih dari 12 per halaman.
+            for ($id = 1; $id <= 15; $id++) {
                 DB::table($table)->insert([
                     'id' => $id, 'title' => $id === 12 ? 'Content 12' : "Siber {$id}", 'slug' => "content-{$id}",
                     'description' => 'Contoh deskripsi siber',
@@ -29,13 +30,13 @@ class PublicContentSearchTest extends TestCase
             }
 
             $this->get($url.'?q=siber')->assertOk()->assertViewHas($table, function ($items) {
-                return $items->total() === 10 && ! $items->contains('id', 11)
+                return $items->total() === 13 && $items->count() === 12 && ! $items->contains('id', 11)
                     && str_contains($items->nextPageUrl(), 'q=siber');
             })->assertSee('value="siber"', false)->assertDontSee('>Reset</a>', false);
             $this->get($url.'?q=Content%2012')->assertOk()->assertViewHas($table, fn ($items) => $items->total() === 1);
             $this->get($url.'?q=Contoh')->assertOk()->assertViewHas($table, fn ($items) => $items->total() === 0);
             $this->get($url.'?q=tidak-ada')->assertOk()->assertSee('Tidak ada hasil');
-            $this->get($url)->assertOk()->assertViewHas($table, fn ($items) => $items->total() === 11);
+            $this->get($url)->assertOk()->assertViewHas($table, fn ($items) => $items->total() === 14);
         }
 
         DB::table('webinars')->where('id', 12)->update(['speaker' => 'Narasumber unik']);

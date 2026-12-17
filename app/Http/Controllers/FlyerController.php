@@ -23,7 +23,7 @@ class FlyerController extends Controller
             ->with(['images' => fn ($query) => $query->orderBy('sort_order')->limit(1)])
             ->withCount('images')
             ->latest('published_at')
-            ->paginate(9)
+            ->paginate(12)
             ->withQueryString();
 
         return view('user.flyers.index', compact('flyers', 'search'));
