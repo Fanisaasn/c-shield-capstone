@@ -82,6 +82,23 @@ class ChatbotService
         return ChatSession::query()->byRawToken($rawToken)->first();
     }
 
+    // PB010: cari satu pesan berdasarkan ID untuk divalidasi kepemilikannya.
+    public function findMessage(int $messageId): ?ChatMessage
+    {
+        return ChatMessage::query()->find($messageId);
+    }
+
+    // PB010: simpan atau ubah rating jawaban beserta waktu penilaian terakhir.
+    public function rateMessage(ChatMessage $message, string $rating): ChatMessage
+    {
+        $message->forceFill([
+            'rating' => $rating,
+            'rated_at' => now(),
+        ])->save();
+
+        return $message;
+    }
+
     // Data yang dikirim ke client pada endpoint init.
     public function sessionPayload(ChatSession $session, string $rawToken): array
     {
@@ -170,6 +187,8 @@ class ChatbotService
             'detected_product' => $message->detected_product,
             'sources' => $this->escapeSources($message->sources ?? []),
             'is_fallback' => (bool) $message->is_fallback,
+            'rating' => $message->rating,
+            'rated_at' => $message->rated_at?->toIso8601String(),
             'response_time_ms' => $message->response_time_ms,
             'created_at' => $message->created_at?->toIso8601String(),
         ];

@@ -11,6 +11,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class ChatMessage extends Model
 {
+    // PB010: nilai rating yang diterima endpoint penilaian jawaban.
+    public const RATINGS = ['helpful', 'not_helpful'];
+
     // Kolom yang diisi oleh ChatbotService saat menyimpan percakapan.
     protected $fillable = [
         'chat_session_id',
