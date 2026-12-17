@@ -7,6 +7,7 @@ use App\Models\ChatSession;
 use App\Models\DashboardSetting;
 use App\Models\KnowledgeEntry;
 use App\Services\Vulnerabilities\ProductDetector;
+use App\Services\Vulnerabilities\VulnerabilityResponder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -28,6 +29,8 @@ use Illuminate\Support\Str;
  *
  * PB011: ProductDetector mendeteksi produk/teknologi (katalog + data
  * kerentanan hasil sync) untuk kolom detected_product dan intent vulnerability.
+ * Pertanyaan kerentanan produk/CVE dijawab VulnerabilityResponder (ringkasan
+ * Gemini dari data CISA KEV/NVD/BSSN) tanpa melewati retrieval RAG.
  */
 class ChatbotService
 {
@@ -42,6 +45,7 @@ class ChatbotService
         private readonly ChatbotFallbackResponder $fallback,
         private readonly RetrievalService $retrieval,
         private readonly ProductDetector $products,
+        private readonly VulnerabilityResponder $vulnerabilities,
     ) {}
 
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
@@ -210,6 +214,13 @@ class ChatbotService
         $product = $this->detectProduct($content);
         $intent = $this->detectIntent($content, $product);
 
+        // PB011: pertanyaan kerentanan produk/CVE dijawab dari data kerentanan.
+        $vulnerability = $this->vulnerabilities->answer($content);
+
+        if ($vulnerability !== null) {
+            return $vulnerability;
+        }
+
         // PB007: cari bahan lebih dulu, lalu putuskan out_of_topic. Urutan ini
         // membuat pertanyaan seperti "apakah aman memakai Wi-Fi publik?" tetap
         // dijawab dari knowledge base walau tidak memuat kata kunci intent.
@@ -344,7 +355,10 @@ class ChatbotService
     // nama produk pada data kerentanan, dicocokkan per kata utuh.
     private function detectProduct(string $content): ?string
     {
-        return $this->products->detect($content)['name'] ?? null;
+        $name = $this->products->detect($content)['name'] ?? null;
+
+        // Kolom detected_product maksimal 100 karakter.
+        return $name !== null ? Str::limit($name, 100, '') : null;
     }
 
     // Escape judul sumber; URL hanya diteruskan bila http(s) atau path relatif

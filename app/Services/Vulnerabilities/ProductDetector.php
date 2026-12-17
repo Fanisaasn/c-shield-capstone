@@ -39,10 +39,30 @@ class ProductDetector
             ?? ($this->asksAboutVulnerability($text) ? $this->fromDatabase($text) : null);
     }
 
-    /** Pertanyaan memuat kata kunci kerentanan (lihat config vulnerability_keywords). */
+    /**
+     * Pertanyaan menanyakan kerentanan: memuat kata kunci kerentanan, atau
+     * menanyakan apakah sesuatu "aman" (kata utuh, bukan "keamanan"/
+     * "mengamankan") dan bukan pertanyaan cara/tips.
+     */
     public function asksAboutVulnerability(string $question): bool
     {
-        return Str::contains(Str::lower($question), (array) config('vulnerabilities.vulnerability_keywords', []));
+        $text = Str::lower($question);
+
+        if (Str::contains($text, (array) config('vulnerabilities.vulnerability_keywords', []))) {
+            return true;
+        }
+
+        if (! self::containsTerm($text, 'aman')) {
+            return false;
+        }
+
+        foreach ((array) config('vulnerabilities.how_to_words', []) as $word) {
+            if (self::containsTerm($text, (string) $word)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

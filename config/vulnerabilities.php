@@ -86,6 +86,10 @@ return [
         'bug', 'peringatan', 'pembaruan keamanan', 'update keamanan', 'diretas', 'zero-day', 'zero day',
     ],
 
+    // Pertanyaan berisi kata "aman" dianggap menanyakan kerentanan produk,
+    // kecuali pertanyaan cara/tips seperti "bagaimana cara aman memakai WhatsApp".
+    'how_to_words' => ['cara', 'bagaimana', 'gimana', 'tips', 'langkah', 'agar', 'supaya'],
+
     /*
     | Katalog produk: nama tampilan => alias yang mungkin diketik pengguna dan
     | aturan pencocokan ke kolom vendor/product. Setiap aturan berisi vendor
