@@ -21,6 +21,7 @@ use App\Http\Controllers\VideoController;
 use App\Http\Controllers\WebinarController;
 use App\Http\Controllers\WebinarRegistrationController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Admin\KnowledgeEntryController as AdminKnowledgeEntryController;
 
 Route::get('/', [HomeController::class, 'index'])->name('home');
 
@@ -107,5 +108,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::delete('edit-dashboard/slides/{slide}', [AdminEditDashboardController::class, 'destroySlide'])->name('edit-dashboard.slides.destroy');
         Route::patch('edit-dashboard/slides/{slide}/toggle', [AdminEditDashboardController::class, 'toggleSlide'])->name('edit-dashboard.slides.toggle');
         Route::post('edit-dashboard/slides/reorder', [AdminEditDashboardController::class, 'reorderSlides'])->name('edit-dashboard.slides.reorder');
+
+        // Chatbot: Knowledge Base & FAQ (rute impor/toggle/reindex)
+        Route::get('knowledge/import', [AdminKnowledgeEntryController::class, 'importForm'])->name('knowledge.import');
+        Route::post('knowledge/import', [AdminKnowledgeEntryController::class, 'importStore'])->name('knowledge.import.store');
+        Route::patch('knowledge/{item}/toggle', [AdminKnowledgeEntryController::class, 'toggle'])->name('knowledge.toggle');
+        Route::post('knowledge/{item}/reindex', [AdminKnowledgeEntryController::class, 'reindex'])->name('knowledge.reindex');
+        Route::resource('knowledge', AdminKnowledgeEntryController::class)->parameters(['knowledge' => 'item'])->except('show');
     });
 });
