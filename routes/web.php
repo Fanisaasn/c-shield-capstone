@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\WebinarRegistrationController as AdminWebinarRegi
 use App\Http\Controllers\Admin\EditDashboardController as AdminEditDashboardController;
 use App\Http\Controllers\Admin\EditorUploadController as AdminEditorUploadController;
 use App\Http\Controllers\Admin\VulnerabilitySyncController as AdminVulnerabilitySyncController;
+use App\Http\Controllers\Admin\VulnerabilityController as AdminVulnerabilityController;
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\FlyerController;
 use App\Http\Controllers\HomeController;
@@ -113,5 +114,12 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::post('chatbot/vulnerabilities/sync', [AdminVulnerabilitySyncController::class, 'store'])
             ->middleware('throttle:6,1')
             ->name('chatbot.vulnerabilities.sync');
+
+        // PB013: daftar kerentanan + CRUD peringatan BSSN
+        Route::get('chatbot/vulnerabilities/status', [AdminVulnerabilityController::class, 'status'])->name('chatbot.vulnerabilities.status');
+        Route::resource('chatbot/vulnerabilities', AdminVulnerabilityController::class)
+            ->names('chatbot.vulnerabilities')
+            ->parameters(['vulnerabilities' => 'item'])
+            ->except('show');
     });
 });
