@@ -98,6 +98,7 @@ class ChatbotQaFlowTest extends TestCase
         KnowledgeEntry::create([
             'title' => 'Apa itu phishing?',
             'content' => 'Phishing adalah penipuan.',
+            'type' => 'faq',
             'is_quick_reply' => true,
         ]);
 
