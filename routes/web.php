@@ -110,6 +110,13 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('edit-dashboard/slides/{slide}/toggle', [AdminEditDashboardController::class, 'toggleSlide'])->name('edit-dashboard.slides.toggle');
         Route::post('edit-dashboard/slides/reorder', [AdminEditDashboardController::class, 'reorderSlides'])->name('edit-dashboard.slides.reorder');
 
+        // Chatbot: Knowledge Base & FAQ
+        Route::get('knowledge/import', [AdminKnowledgeEntryController::class, 'importForm'])->name('knowledge.import');
+        Route::post('knowledge/import', [AdminKnowledgeEntryController::class, 'importStore'])->name('knowledge.import.store');
+        Route::patch('knowledge/{item}/toggle', [AdminKnowledgeEntryController::class, 'toggle'])->name('knowledge.toggle');
+        Route::post('knowledge/{item}/reindex', [AdminKnowledgeEntryController::class, 'reindex'])->name('knowledge.reindex');
+        Route::resource('knowledge', AdminKnowledgeEntryController::class)->parameters(['knowledge' => 'item'])->except('show');
+
         // PB011: sync manual data kerentanan CISA KEV & NVD (202 Accepted, berjalan di antrean).
         Route::post('chatbot/vulnerabilities/sync', [AdminVulnerabilitySyncController::class, 'store'])
             ->middleware('throttle:6,1')
