@@ -72,21 +72,21 @@
                 </svg>
                 Edit Dashboard
             </a>
-
-            <p class="px-3 pb-1 pt-4 text-xs font-semibold text-white/40">Chatbot</p>
-            <a href="{{ route('admin.knowledge.index') }}"
-                class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ request()->routeIs('admin.knowledge.*') ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
-                Knowledge Base &amp; FAQ
-            </a>
             
             @foreach (['articles' => 'Artikel', 'videos' => 'Video Edukasi', 'flyers' => 'Flyer', 'webinars' => 'Webinar', 'webinar-registrations' => 'Pendaftaran Webinar', 'assessments' => 'Self-Assessment', 'learning-material' => 'Materi Belajar', 'reports' => 'Monitoring & Laporan'] as $section => $label)
                 <a href="{{ route('admin.'.$section.'.index') }}" class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ request()->routeIs('admin.'.$section.'.*') ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">{{ $label }}</a>
             @endforeach
 
-            <p class="px-3 pb-1 pt-4 text-xs font-semibold text-white/40">Chatbot</p>
+             <p class="px-3 pb-1 pt-4 text-xs font-semibold text-white/40">Chatbot</p>
+            <a href="{{ route('admin.knowledge.index') }}"
+                class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ request()->routeIs('admin.knowledge.*') ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
+                Knowledge Base &amp; FAQ
+            </a>
             <a href="{{ route('admin.chatbot.vulnerabilities.index') }}"
                 class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ request()->routeIs('admin.chatbot.vulnerabilities.*') ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
-                Data Kerentanan</a>
+                Data Kerentanan
+            </a>
+
         </nav>
 
         <div class="mt-auto border-t border-white/10 px-3 py-4">
