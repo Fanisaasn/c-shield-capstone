@@ -3,7 +3,7 @@ info:
   title: C-SHIELD Chatbot API
   version: 1.0.0
   description: |
-    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1 + PB004.3 + PB007).
+    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1 + PB004.3 + PB007 + PB010).
     - `GET /api/chatbot/init` membuat atau melanjutkan sesi anonim, mengirim
       pesan sambutan, quick reply, riwayat, serta mengeset cookie CSRF.
     - `POST /api/chatbot/messages` mengirim pesan dan mencatat percakapan.
@@ -19,6 +19,9 @@ info:
       chatbot menjawab "tidak tersedia" (`is_fallback=true`, `sources` kosong)
       tanpa memanggil model; pesan out-of-topic hanya dipakai untuk pertanyaan
       di luar topik yang juga tidak punya bahan.
+      Sejak PB010 pengguna dapat menilai jawaban chatbot (`helpful` /
+      `not_helpful`) dan mengubah penilaian selama sesi masih aktif melalui
+      `PATCH /api/chatbot/messages/{message}/rating`.
 
     Token sesi asli hanya dikirim ke client; database menyimpan hash SHA-256.
     Endpoint POST dilindungi CSRF double-submit (cookie `chatbot_csrf` +
@@ -157,6 +160,93 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
 
+  /api/chatbot/messages/{message}/rating:
+    patch:
+      tags: [Chatbot]
+      operationId: chatbotRateMessage
+      summary: Nilai atau ubah rating jawaban chatbot
+      description: |
+        Menyimpan atau mengubah rating jawaban chatbot (`role=assistant`) beserta
+        `rated_at`. Hanya pesan milik sesi yang dikirim yang boleh dinilai.
+        Pilihan boleh diubah selama sesi masih dikenal server.
+      security:
+        - ChatbotCsrfCookie: []
+          ChatbotCsrfHeader: []
+      parameters:
+        - name: message
+          in: path
+          required: true
+          description: ID pesan jawaban chatbot (`chat_messages.id`).
+          schema:
+            type: integer
+            example: 12
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingRequest'
+            example:
+              session_token: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+              rating: helpful
+      responses:
+        '200':
+          description: Rating tersimpan atau diperbarui.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RatingResponse'
+              example:
+                success: true
+                data:
+                  id: 12
+                  rating: helpful
+                  rated_at: '2026-12-17T10:00:00+07:00'
+        '403':
+          description: Pesan ada tetapi bukan milik sesi yang dikirim.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Pesan bukan milik sesi ini.
+        '404':
+          description: Token sesi tidak dikenal atau ID pesan tidak ditemukan.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: Sesi chatbot tidak ditemukan atau sudah berakhir.
+        '419':
+          description: CSRF token tidak ada atau tidak cocok.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                success: false
+                message: CSRF token mismatch. Muat ulang halaman chatbot lalu coba lagi.
+        '422':
+          description: |
+            Validasi gagal: `session_token`/`rating` tidak valid, nilai `rating`
+            di luar enum, atau pesan yang dituju bukan jawaban chatbot.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorResponse'
+              example:
+                success: false
+                message: Penilaian hanya boleh "helpful" atau "not_helpful".
+                errors:
+                  rating: ['Penilaian hanya boleh "helpful" atau "not_helpful".']
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+
 components:
   securitySchemes:
     ChatbotCsrfCookie:
@@ -270,6 +360,41 @@ components:
             karakter kontrol, dan karakter tak terlihat dihapus; spasi dirapikan.
           example: Apa itu phishing?
 
+    RatingRequest:
+      type: object
+      required: [session_token, rating]
+      properties:
+        session_token:
+          type: string
+          example: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+        rating:
+          type: string
+          enum: [helpful, not_helpful]
+          example: helpful
+
+    RatingResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [id, rating, rated_at]
+          properties:
+            id:
+              type: integer
+              example: 12
+            rating:
+              type: string
+              enum: [helpful, not_helpful]
+              example: helpful
+            rated_at:
+              type: string
+              format: date-time
+              example: '2026-12-17T10:00:00+07:00'
+
     MessageResponse:
       type: object
       required: [success, data]
@@ -315,6 +440,15 @@ components:
             $ref: '#/components/schemas/Source'
         is_fallback:
           type: boolean
+        rating:
+          type: string
+          nullable: true
+          enum: [helpful, not_helpful]
+          description: Rating jawaban dari pengguna; null bila belum dinilai atau untuk pesan User.
+        rated_at:
+          type: string
+          format: date-time
+          nullable: true
         response_time_ms:
           type: integer
           nullable: true
@@ -331,12 +465,14 @@ components:
         atau `knowledge_entry` (entri manual/materi pembelajaran), diambil dari
         bahan yang benar-benar dipakai menyusun jawaban. `url` menunjuk halaman
         artikel internal/sumber eksternal, dan boleh null bila entri tidak
-        punya tautan.
+        punya tautan. Pada jawaban kerentanan PB011, `type` berisi
+        `vulnerability` (CVE dari CISA KEV/NVD, `url` ke halaman detail CVE)
+        atau `bssn` (peringatan BSSN).
       type: object
       properties:
         type:
           type: string
-          enum: [article, faq, flyer, knowledge_entry]
+          enum: [article, faq, flyer, knowledge_entry, vulnerability, bssn]
           example: article
         id:
           type: integer

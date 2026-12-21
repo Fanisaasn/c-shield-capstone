@@ -30,4 +30,9 @@ Route::prefix('chatbot')->name('api.chatbot.')->group(function () {
     Route::post('/messages', [ChatbotController::class, 'messages'])
         ->middleware(['throttle:chatbot', 'chatbot.csrf'])
         ->name('messages');
+
+    // PB010: menilai (membantu / tidak membantu) jawaban chatbot.
+    Route::patch('/messages/{message}/rating', [ChatbotController::class, 'rateMessage'])
+        ->middleware(['throttle:chatbot', 'chatbot.csrf'])
+        ->name('messages.rating');
 });

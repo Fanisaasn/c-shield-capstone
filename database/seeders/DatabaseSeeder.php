@@ -20,6 +20,8 @@ class DatabaseSeeder extends Seeder
             FlyerSeeder::class,
             WebinarSeeder::class,
             SurveyQuestionSeeder::class,
+            // PB009: harus setelah seeder konten karena artikel/materi/flyer ikut diimpor.
+            KnowledgeBaseSeeder::class,
         ]);
     }
 }

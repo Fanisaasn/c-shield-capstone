@@ -6,6 +6,8 @@ use App\Models\ChatMessage;
 use App\Models\ChatSession;
 use App\Models\DashboardSetting;
 use App\Models\KnowledgeEntry;
+use App\Services\Vulnerabilities\ProductDetector;
+use App\Services\Vulnerabilities\VulnerabilityResponder;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -24,6 +26,11 @@ use Illuminate\Support\Str;
  * daftar kata kunci tetap dijawab (intent dipromosikan menjadi knowledge).
  * Tanpa bahan, chatbot menjawab "tidak tersedia" untuk topik keamanan atau
  * pesan out-of-topic untuk pertanyaan di luar topik.
+ *
+ * PB011: ProductDetector mendeteksi produk/teknologi (katalog + data
+ * kerentanan hasil sync) untuk kolom detected_product dan intent vulnerability.
+ * Pertanyaan kerentanan produk/CVE dijawab VulnerabilityResponder (ringkasan
+ * Gemini dari data CISA KEV/NVD/BSSN) tanpa melewati retrieval RAG.
  */
 class ChatbotService
 {
@@ -31,11 +38,14 @@ class ChatbotService
     // PB004.1: ChatbotAiResponder menyusun jawaban melalui Gemini.
     // PB004.3: ChatbotFallbackResponder menangani kegagalan AI.
     // PB007: RetrievalService menyiapkan bahan RAG.
+    // PB011: ProductDetector mendeteksi produk yang ditanyakan.
     public function __construct(
         private readonly MessageGuard $guard,
         private readonly ChatbotAiResponder $ai,
         private readonly ChatbotFallbackResponder $fallback,
         private readonly RetrievalService $retrieval,
+        private readonly ProductDetector $products,
+        private readonly VulnerabilityResponder $vulnerabilities,
     ) {}
 
     // Chatbot dianggap aktif kecuali setting dashboard_settings bernilai "0".
@@ -82,6 +92,23 @@ class ChatbotService
         return ChatSession::query()->byRawToken($rawToken)->first();
     }
 
+    // PB010: cari satu pesan berdasarkan ID untuk divalidasi kepemilikannya.
+    public function findMessage(int $messageId): ?ChatMessage
+    {
+        return ChatMessage::query()->find($messageId);
+    }
+
+    // PB010: simpan atau ubah rating jawaban beserta waktu penilaian terakhir.
+    public function rateMessage(ChatMessage $message, string $rating): ChatMessage
+    {
+        $message->forceFill([
+            'rating' => $rating,
+            'rated_at' => now(),
+        ])->save();
+
+        return $message;
+    }
+
     // Data yang dikirim ke client pada endpoint init.
     public function sessionPayload(ChatSession $session, string $rawToken): array
     {
@@ -93,14 +120,12 @@ class ChatbotService
         ];
     }
 
-    // Quick reply diambil dari entri knowledge base yang aktif dan ditandai quick reply.
+    // PB009: quick reply hanya dari FAQ yang aktif dan ditandai is_quick_reply,
+    // urut sort_order lalu id (scope KnowledgeEntry::quickReplies).
     public function quickReplies(): array
     {
         return KnowledgeEntry::query()
-            ->where('is_quick_reply', true)
-            ->where('is_active', true)
-            ->orderBy('sort_order')
-            ->orderBy('id')
+            ->quickReplies()
             ->limit((int) config('chatbot.quick_reply_limit'))
             ->get(['id', 'title'])
             ->map(fn (KnowledgeEntry $entry) => [
@@ -172,6 +197,8 @@ class ChatbotService
             'detected_product' => $message->detected_product,
             'sources' => $this->escapeSources($message->sources ?? []),
             'is_fallback' => (bool) $message->is_fallback,
+            'rating' => $message->rating,
+            'rated_at' => $message->rated_at?->toIso8601String(),
             'response_time_ms' => $message->response_time_ms,
             'created_at' => $message->created_at?->toIso8601String(),
         ];
@@ -184,8 +211,15 @@ class ChatbotService
      */
     private function resolveAnswer(ChatSession $session, string $content, ?int $excludeMessageId = null): array
     {
-        $intent = $this->detectIntent($content);
         $product = $this->detectProduct($content);
+        $intent = $this->detectIntent($content, $product);
+
+        // PB011: pertanyaan kerentanan produk/CVE dijawab dari data kerentanan.
+        $vulnerability = $this->vulnerabilities->answer($content);
+
+        if ($vulnerability !== null) {
+            return $vulnerability;
+        }
 
         // PB007: cari bahan lebih dulu, lalu putuskan out_of_topic. Urutan ini
         // membuat pertanyaan seperti "apakah aman memakai Wi-Fi publik?" tetap
@@ -288,14 +322,14 @@ class ChatbotService
     }
 
     // Klasifikasi intent sederhana: vulnerability / knowledge / out_of_topic.
-    private function detectIntent(string $content): string
+    private function detectIntent(string $content, ?string $product = null): string
     {
         $text = Str::lower($content);
 
         $vulnerabilityKeywords = ['cve-', 'kerentanan', 'vulnerability', 'celah keamanan', 'patch', 'pembaruan keamanan'];
 
         // Produk yang dikenal juga menandakan pertanyaan kerentanan produk.
-        if (Str::contains($text, $vulnerabilityKeywords) || $this->detectProduct($text) !== null) {
+        if (Str::contains($text, $vulnerabilityKeywords) || $product !== null) {
             return 'vulnerability';
         }
 
@@ -317,18 +351,14 @@ class ChatbotService
         return 'out_of_topic';
     }
 
-    // Deteksi produk dari daftar kata kunci di config/chatbot.php.
+    // PB011: produk/teknologi dari katalog config/vulnerabilities.php atau
+    // nama produk pada data kerentanan, dicocokkan per kata utuh.
     private function detectProduct(string $content): ?string
     {
-        $text = Str::lower($content);
+        $name = $this->products->detect($content)['name'] ?? null;
 
-        foreach (config('chatbot.products', []) as $keyword => $name) {
-            if (str_contains($text, $keyword)) {
-                return $name;
-            }
-        }
-
-        return null;
+        // Kolom detected_product maksimal 100 karakter.
+        return $name !== null ? Str::limit($name, 100, '') : null;
     }
 
     // Escape judul sumber; URL hanya diteruskan bila http(s) atau path relatif
