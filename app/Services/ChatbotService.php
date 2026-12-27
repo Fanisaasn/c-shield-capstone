@@ -99,7 +99,7 @@ class ChatbotService
     }
 
     // PB010: simpan atau ubah rating jawaban beserta waktu penilaian terakhir.
-    public function rateMessage(ChatMessage $message, string $rating): ChatMessage
+    public function rateMessag(ChatMessage $message, string $rating): ChatMessage
     {
         $message->forceFill([
             'rating' => $rating,
@@ -203,19 +203,7 @@ class ChatbotService
         ];
     }
 
-    /**
-     * Simpan penilaian pengguna (helpful / not_helpful) atas satu jawaban bot.
-     * Penilaian boleh diubah; rated_at ikut diperbarui.
-     */
-    public function rateMessage(ChatMessage $message, string $rating): ChatMessage
-    {
-        $message->update([
-            'rating' => $rating,
-            'rated_at' => now(),
-        ]);
 
-        return $message;
-    }
 
     /**
      * Query untuk retrieval RAG. Bila pesan adalah lanjutan dari percakapan
