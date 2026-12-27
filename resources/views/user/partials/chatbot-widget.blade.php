@@ -114,14 +114,15 @@
                     <p class="mb-1.5 text-[11px] font-semibold text-slate-500">Sumber rujukan</p>
                     <div data-sources-list class="space-y-2"></div>
                 </div>
-                <div data-feedback hidden class="mt-2 flex items-center gap-2 text-[11px] text-slate-500">
+                <div data-feedback hidden class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
                     <span>Apakah jawaban ini membantu?</span>
-                    <button type="button" data-feedback-btn="up" aria-label="Membantu" class="rounded p-1 text-slate-500 transition hover:bg-teal-50 hover:text-teal-600 aria-pressed:bg-teal-50 aria-pressed:text-teal-600">
+                    <button type="button" data-feedback-btn="up" aria-label="Membantu" class="rounded p-1 text-slate-500 transition hover:bg-teal-50 hover:text-teal-600 aria-pressed:bg-teal-50 aria-pressed:text-teal-600 disabled:opacity-50">
                         <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5"><path d="M7 11v9H4v-9h3Zm0 0 4-7a2 2 0 0 1 2 2v3h5.5a1.5 1.5 0 0 1 1.5 1.8l-1.3 6.5a2 2 0 0 1-2 1.7H7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
                     </button>
-                    <button type="button" data-feedback-btn="down" aria-label="Kurang membantu" class="rounded p-1 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 aria-pressed:bg-rose-50 aria-pressed:text-rose-600">
+                    <button type="button" data-feedback-btn="down" aria-label="Kurang membantu" class="rounded p-1 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 aria-pressed:bg-rose-50 aria-pressed:text-rose-600 disabled:opacity-50">
                         <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5 rotate-180"><path d="M7 11v9H4v-9h3Zm0 0 4-7a2 2 0 0 1 2 2v3h5.5a1.5 1.5 0 0 1 1.5 1.8l-1.3 6.5a2 2 0 0 1-2 1.7H7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
                     </button>
+                    <span data-feedback-status hidden class="w-full text-teal-600" role="status" aria-live="polite"></span>
                 </div>
             </div>
         </div>

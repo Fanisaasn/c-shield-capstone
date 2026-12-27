@@ -20,6 +20,12 @@ const TOOLTIP_STORAGE_KEY = 'cshield:chatbot:tooltip-dismissed';
 // dan otomatis hilang saat browser ditutup (sesi berakhir).
 const SESSION_STORAGE_KEY = 'cshield:chatbot:session-token';
 
+// Nilai rating yang dikirim ke API untuk tombol umpan balik jawaban bot.
+const FEEDBACK_RATING = {
+    up: 'helpful',
+    down: 'not_helpful',
+};
+
 // Label pada kartu sumber, berdasarkan Source.type di kontrak.
 const SOURCE_TYPE_LABEL = {
     knowledge_entry: 'Basis pengetahuan',
@@ -255,14 +261,46 @@ function initChatbot() {
             });
         }
 
-        if (withFeedback && !message.is_fallback) {
+        if (withFeedback && !message.is_fallback && message.id) {
             const feedback = node.querySelector('[data-feedback]');
+            const status = node.querySelector('[data-feedback-status]');
+            const buttons = Array.from(feedback.querySelectorAll('[data-feedback-btn]'));
             feedback.hidden = false;
-            feedback.querySelectorAll('[data-feedback-btn]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    feedback.querySelectorAll('[data-feedback-btn]').forEach((b) => b.setAttribute('aria-pressed', 'false'));
-                    btn.setAttribute('aria-pressed', 'true');
-                    // Kontrak API belum punya endpoint feedback: hanya tampilan untuk saat ini.
+
+            // Tandai tombol sesuai rating yang tersimpan di server (bila ada).
+            const showState = (rating) => {
+                buttons.forEach((b) => {
+                    b.setAttribute('aria-pressed', String(FEEDBACK_RATING[b.dataset.feedbackBtn] === rating));
+                });
+            };
+            showState(message.rating ?? null);
+
+            buttons.forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const rating = FEEDBACK_RATING[btn.dataset.feedbackBtn];
+                    // Klik ulang tombol yang sama tidak perlu mengirim request lagi.
+                    if (btn.disabled || rating === message.rating) return;
+
+                    buttons.forEach((b) => (b.disabled = true));
+                    status.hidden = true;
+                    status.classList.remove('text-rose-600');
+                    status.classList.add('text-teal-600');
+
+                    try {
+                        await postRating(message.id, rating);
+                        message.rating = rating;
+                        showState(rating);
+                        status.textContent = 'Terima kasih atas masukan Anda.';
+                        status.hidden = false;
+                    } catch (error) {
+                        const apiError = error instanceof ApiError ? error : new ApiError(-1, null);
+                        status.textContent = apiError.body?.message || 'Penilaian gagal dikirim. Silakan coba lagi.';
+                        status.classList.remove('text-teal-600');
+                        status.classList.add('text-rose-600');
+                        status.hidden = false;
+                    } finally {
+                        buttons.forEach((b) => (b.disabled = false));
+                    }
                 });
             });
         }
@@ -304,6 +342,23 @@ function initChatbot() {
             if (error instanceof ApiError && error.status === 419 && canRetry) {
                 await fetchSession(session.token);
                 return postMessage(text, false);
+            }
+            throw error;
+        }
+    }
+
+    /** POST /api/chatbot/messages/{id}/rating -- simpan penilaian jawaban bot. */
+    async function postRating(messageId, rating, canRetry = true) {
+        try {
+            return await request(`${urls.messages}/${messageId}/rating`, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': session.csrf },
+                json: { session_token: session.token, rating },
+            });
+        } catch (error) {
+            if (error instanceof ApiError && error.status === 419 && canRetry) {
+                await fetchSession(session.token);
+                return postRating(messageId, rating, false);
             }
             throw error;
         }
@@ -357,10 +412,11 @@ function initChatbot() {
             if (notice) addNotice(notice, 'warning');
 
             if (history.length) {
+                // Riwayat jawaban bot tetap bisa dinilai; state tombol mengikuti rating tersimpan.
                 history.forEach((m) =>
                     m.role === 'user'
                         ? addUserMessage(decodeEntities(m.content))
-                        : addBotMessage(m, { withFeedback: false }),
+                        : addBotMessage(m),
                 );
             } else {
                 addBotMessage(

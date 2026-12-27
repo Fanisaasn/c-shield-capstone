@@ -170,9 +170,24 @@ class ChatbotService
             'detected_product' => $message->detected_product,
             'sources' => $this->escapeSources($message->sources ?? []),
             'is_fallback' => (bool) $message->is_fallback,
+            'rating' => $message->rating,
             'response_time_ms' => $message->response_time_ms,
             'created_at' => $message->created_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Simpan penilaian pengguna (helpful / not_helpful) atas satu jawaban bot.
+     * Penilaian boleh diubah; rated_at ikut diperbarui.
+     */
+    public function rateMessage(ChatMessage $message, string $rating): ChatMessage
+    {
+        $message->update([
+            'rating' => $rating,
+            'rated_at' => now(),
+        ]);
+
+        return $message;
     }
 
     /**

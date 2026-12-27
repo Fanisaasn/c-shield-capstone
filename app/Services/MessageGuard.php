@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Normalizer;
 
@@ -66,6 +67,26 @@ class MessageGuard
             'session_token' => $validated['session_token'],
             'message' => $message,
         ];
+    }
+
+    /**
+     * Validasi payload POST /api/chatbot/messages/{id}/rating.
+     *
+     * @return array{session_token: string, rating: string}
+     *
+     * @throws ValidationException bila input tidak valid (dirender sebagai 422)
+     */
+    public function validateRating(array $input): array
+    {
+        return Validator::make($input, [
+            'session_token' => ['required', 'string'],
+            'rating' => ['required', 'string', Rule::in(['helpful', 'not_helpful'])],
+        ], [
+            'session_token.required' => 'Sesi chatbot tidak ditemukan. Muat ulang halaman lalu coba lagi.',
+            'session_token.string' => 'Sesi chatbot tidak valid. Muat ulang halaman lalu coba lagi.',
+            'rating.required' => 'Penilaian wajib diisi.',
+            'rating.in' => 'Penilaian tidak valid.',
+        ])->validate();
     }
 
     /**

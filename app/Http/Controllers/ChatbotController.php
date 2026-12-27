@@ -103,6 +103,51 @@ class ChatbotController extends Controller
         ]);
     }
 
+    /**
+     * POST /api/chatbot/messages/{message}/rating.
+     * Menyimpan penilaian pengguna (helpful / not_helpful) atas jawaban bot.
+     */
+    public function rate(Request $request, int $message): JsonResponse
+    {
+        if (! $this->chatbot->isEnabled()) {
+            return $this->disabledResponse();
+        }
+
+        $validated = $this->guard->validateRating($request->only(['session_token', 'rating']));
+
+        // Token harus milik sesi yang masih dikenal.
+        $session = $this->chatbot->findSession($validated['session_token']);
+
+        if ($session === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Sesi chatbot tidak ditemukan atau sudah berakhir.',
+            ], 404);
+        }
+
+        // Hanya jawaban bot milik sesi ini yang boleh dinilai.
+        $chatMessage = $session->messages()
+            ->whereKey($message)
+            ->where('role', 'assistant')
+            ->first();
+
+        if ($chatMessage === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pesan tidak ditemukan pada sesi ini.',
+            ], 404);
+        }
+
+        $this->chatbot->rateMessage($chatMessage, $validated['rating']);
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'message' => $this->chatbot->messagePayload($chatMessage),
+            ],
+        ]);
+    }
+
     // Response standar saat chatbot nonaktif (dipakai kedua endpoint).
     private function disabledResponse(): JsonResponse
     {
