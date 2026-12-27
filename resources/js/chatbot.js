@@ -1,3 +1,5 @@
+import { parseMarkdown } from './chatbot-markdown.js';
+
 /*
  * C-SHIELD Chatbot Widget (PB006 + PB008)
  * Terhubung ke API sesuai kontrak docs/openapi/chatbot.yaml:
@@ -54,6 +56,29 @@ const ERROR_TEXT = {
  */
 function decodeEntities(value) {
     return new DOMParser().parseFromString(String(value ?? ''), 'text/html').documentElement.textContent;
+}
+
+/**
+ * Tulis teks jawaban bot dengan format Markdown-lite yang aman.
+ * Node dibangun lewat createTextNode/textContent (tanpa innerHTML) sehingga
+ * tag HTML dari jawaban tetap tampil sebagai teks dan tidak bisa mengeksekusi script.
+ */
+function renderMarkdown(element, value) {
+    const fragment = document.createDocumentFragment();
+
+    for (const token of parseMarkdown(value)) {
+        if (token.type === 'text') {
+            fragment.appendChild(document.createTextNode(token.value));
+            continue;
+        }
+
+        const node = document.createElement(token.type === 'strong' ? 'strong' : 'em');
+        if (token.type === 'strong') node.className = 'font-semibold';
+        node.textContent = token.value;
+        fragment.appendChild(node);
+    }
+
+    element.replaceChildren(fragment);
 }
 
 class ApiError extends Error {
@@ -219,11 +244,16 @@ function initChatbot() {
 
     /**
      * @param {object} message  ChatMessage dari kontrak ({ content, sources, is_fallback, ... })
-     * @param {{quickReplies?: Array<{id:number,label:string}>, withFeedback?: boolean}} options
+     * @param {{quickReplies?: Array<{id:number,label:string}>, withFeedback?: boolean, markdown?: boolean}} options
      */
-    function addBotMessage(message, { quickReplies = [], withFeedback = true } = {}) {
+    function addBotMessage(message, { quickReplies = [], withFeedback = true, markdown = true } = {}) {
         const node = tpl.bot.content.cloneNode(true);
-        node.querySelector('[data-text]').textContent = decodeEntities(message.content);
+        const content = decodeEntities(message.content);
+        if (markdown) {
+            renderMarkdown(node.querySelector('[data-text]'), content); // DOM aman: tanpa innerHTML
+        } else {
+            node.querySelector('[data-text]').textContent = content;
+        }
 
         if (quickReplies.length) {
             const chips = node.querySelector('[data-chips]');
@@ -310,7 +340,7 @@ function initChatbot() {
 
     /** Bubble pesan error/pemberitahuan (gaya merah muda), bukan jawaban bot. */
     function addNotice(text, tone = 'error') {
-        const bubble = addBotMessage({ content: text, sources: [] }, { withFeedback: false });
+        const bubble = addBotMessage({ content: text, sources: [] }, { withFeedback: false, markdown: false });
         const textEl = bubble.querySelector('[data-text]');
         textEl.classList.remove('bg-slate-100', 'text-navy-900');
         textEl.classList.add(...(tone === 'error' ? ['bg-rose-50', 'text-rose-800'] : ['bg-amber-50', 'text-amber-800']));

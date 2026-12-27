@@ -139,7 +139,7 @@
     </template>
 
     <template id="chatbot-tpl-source">
-        <a target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2 transition hover:border-teal-500 hover:bg-slate-50">
+        <a class="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2 transition hover:border-teal-500 hover:bg-slate-50">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-teal-400">
                 <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4"><path d="M12 3 5 6v5c0 4.4 3 7.6 7 8.7 4-1.1 7-4.3 7-8.7V6l-7-3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
             </span>

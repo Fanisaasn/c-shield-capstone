@@ -191,6 +191,65 @@ class ChatbotService
     }
 
     /**
+     * Query untuk retrieval RAG. Bila pesan adalah lanjutan dari percakapan
+     * sebelumnya, pertanyaan user sebelumnya digabungkan agar topiknya tetap
+     * terbawa; pertanyaan topik baru dibiarkan apa adanya.
+     */
+    private function retrievalQuery(ChatSession $session, string $content, ?int $excludeMessageId = null): string
+    {
+        if (! $this->isFollowUp($content)) {
+            return $content;
+        }
+
+        $previousQuestions = $session->messages()
+            ->where('role', 'user')
+            ->when($excludeMessageId !== null, fn ($query) => $query->where('id', '!=', $excludeMessageId))
+            ->latest('id')
+            ->limit(2)
+            ->pluck('content')
+            ->reverse()
+            ->map(fn (?string $question) => Str::limit(trim((string) $question), 200, ''))
+            ->filter()
+            ->values()
+            ->all();
+
+        if ($previousQuestions === []) {
+            return $content;
+        }
+
+        return Str::limit(implode(' ', [...$previousQuestions, $content]), 500, '');
+    }
+
+    // Apakah pesan bergantung pada topik percakapan sebelumnya?
+    private function isFollowUp(string $content): bool
+    {
+        $text = Str::lower($content);
+
+        // "Apa itu X?" adalah pertanyaan definisi topik baru, bukan rujukan
+        // ke percakapan sebelumnya, jadi "itu" pada pola ini diabaikan.
+        $referentialText = preg_replace('/\b(?:apa|apakah)\s+itu\b/u', '', $text) ?? $text;
+
+        // Akhiran "-nya" ("bagaimana mencegahnya?") dan kata rujukan lain.
+        // "hanya", "punya", "tanya" bukan rujukan sehingga dikecualikan.
+        $referential = preg_match('/(?<!\w)(?!(?:hanya|punya|tanya|pertanya)\b)\w{2,}nya\b/u', $referentialText) === 1
+            || preg_match('/\b(itu|ini|tersebut|tadi|begitu|seperti itu|hal itu|hal tersebut|selain itu|bagaimana dengan|kalau|kalo|terus|lalu)\b/u', $referentialText) === 1;
+
+        if ($referential) {
+            return true;
+        }
+
+        // Pertanyaan pendek berbentuk tanya tanpa kata kunci topik/produk juga
+        // dianggap lanjutan, misalnya "kenapa berbahaya?".
+        $looksLikeQuestion = str_contains($content, '?')
+            || preg_match('/^(apa|apakah|bagaimana|gimana|kenapa|mengapa|kapan|dimana|di mana|siapa|berapa|bisakah|bolehkah|jelaskan|sebutkan|berikan|contoh)\b/u', $text) === 1;
+
+        return $looksLikeQuestion
+            && Str::wordCount($content) <= 5
+            && $this->detectIntent($content) === 'out_of_topic'
+            && $this->detectProduct($content) === null;
+    }
+
+    /**
      * Tentukan isi jawaban dan metadata yang disimpan ke chat_messages.
      *
      * @return array{content: string, intent: string, detected_product: ?string, sources: array, is_fallback: bool}
@@ -203,8 +262,10 @@ class ChatbotService
         // PB007: cari bahan lebih dulu, lalu putuskan out_of_topic. Urutan ini
         // membuat pertanyaan seperti "apakah aman memakai Wi-Fi publik?" tetap
         // dijawab dari knowledge base walau tidak memuat kata kunci intent.
+        // Pertanyaan lanjutan ("bagaimana mencegahnya?") ikut membawa topik
+        // pertanyaan sebelumnya agar bahan yang dicari tidak melenceng.
         try {
-            $context = $this->retrieval->retrieve($content);
+            $context = $this->retrieval->retrieve($this->retrievalQuery($session, $content, $excludeMessageId));
         } catch (\Throwable $e) {
             // Embedding/pencarian gagal. Pertanyaan yang jelas di luar topik
             // tidak perlu bahan, sedangkan pertanyaan keamanan memakai fallback.
