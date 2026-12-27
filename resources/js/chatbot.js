@@ -400,6 +400,14 @@ function initChatbot() {
         }
     }
 
+    /** POST /api/chatbot/messages -- kirim pertanyaan user (dinamai postChatMessage agar tidak bentrok dengan window.postMessage). */
+    function postChatMessage(text) {
+        return sendWithCsrf(urls.messages, 'POST', () => ({
+            session_token: session.token,
+            message: text,
+        }));
+    }
+
     /** POST /api/chatbot/messages/{id}/rating -- simpan penilaian jawaban bot. */
     async function postRating(messageId, rating, canRetry = true) {
         try {
@@ -501,7 +509,7 @@ function initChatbot() {
 
         const startedAt = performance.now();
         try {
-            const body = await postMessage(text);
+            const body = await postChatMessage(text);
             const elapsed = performance.now() - startedAt;
             if (elapsed < TYPING_MIN_MS) await wait(TYPING_MIN_MS - elapsed);
             addBotMessage(body.data.message);
