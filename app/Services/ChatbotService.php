@@ -99,7 +99,7 @@ class ChatbotService
     }
 
     // PB010: simpan atau ubah rating jawaban beserta waktu penilaian terakhir.
-    public function rateMessag(ChatMessage $message, string $rating): ChatMessage
+    public function rateMessage(ChatMessage $message, string $rating): ChatMessage
     {
         $message->forceFill([
             'rating' => $rating,
