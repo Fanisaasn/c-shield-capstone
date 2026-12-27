@@ -107,24 +107,16 @@ class ChatbotController extends Controller
     }
 
     /**
-     * PATCH /api/chatbot/messages/{message}/rating (PB010).
-     * Menyimpan atau mengubah rating jawaban chatbot milik sesi yang sedang aktif.
+     * POST /api/chatbot/messages/{message}/rating.
+     * Menyimpan penilaian pengguna (helpful / not_helpful) atas jawaban bot.
      */
-    public function rateMessage(Request $request, int $message): JsonResponse
+    public function rate(Request $request, int $message): JsonResponse
     {
         if (! $this->chatbot->isEnabled()) {
             return $this->disabledResponse();
         }
 
-        $validated = Validator::make($request->only(['session_token', 'rating']), [
-            'session_token' => ['required', 'string'],
-            'rating' => ['required', 'string', Rule::in(ChatMessage::RATINGS)],
-        ], [
-            'session_token.required' => 'Sesi chatbot tidak ditemukan. Muat ulang halaman lalu coba lagi.',
-            'session_token.string' => 'Sesi chatbot tidak valid. Muat ulang halaman lalu coba lagi.',
-            'rating.required' => 'Pilih salah satu penilaian jawaban.',
-            'rating.in' => 'Penilaian hanya boleh "helpful" atau "not_helpful".',
-        ])->validate();
+        $validated = $this->guard->validateRating($request->only(['session_token', 'rating']));
 
         // Token harus milik sesi yang masih dikenal.
         $session = $this->chatbot->findSession($validated['session_token']);
@@ -136,44 +128,30 @@ class ChatbotController extends Controller
             ], 404);
         }
 
-        $chatMessage = $this->chatbot->findMessage($message);
+        // Hanya jawaban bot milik sesi ini yang boleh dinilai.
+        $chatMessage = $session->messages()
+            ->whereKey($message)
+            ->where('role', 'assistant')
+            ->first();
 
         if ($chatMessage === null) {
             return response()->json([
                 'success' => false,
-                'message' => 'Pesan chatbot tidak ditemukan.',
+                'message' => 'Pesan tidak ditemukan pada sesi ini.',
             ], 404);
         }
 
-        // Pesan sesi lain tidak boleh dinilai walau ID-nya diketahui.
-        if ((int) $chatMessage->chat_session_id !== (int) $session->id) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Pesan bukan milik sesi ini.',
-            ], 403);
-        }
-
-        // Hanya jawaban chatbot (role assistant) yang bisa dinilai.
-        if ($chatMessage->role !== 'assistant') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Hanya jawaban chatbot yang dapat dinilai.',
-            ], 422);
-        }
-
-        $chatMessage = $this->chatbot->rateMessage($chatMessage, $validated['rating']);
+        $this->chatbot->rateMessage($chatMessage, $validated['rating']);
 
         return response()->json([
             'success' => true,
             'data' => [
-                'id' => $chatMessage->id,
-                'rating' => $chatMessage->rating,
-                'rated_at' => $chatMessage->rated_at?->toIso8601String(),
+                'message' => $this->chatbot->messagePayload($chatMessage),
             ],
         ]);
     }
 
-    // Response standar saat chatbot nonaktif (dipakai semua endpoint).
+    // Response standar saat chatbot nonaktif (dipakai kedua endpoint).
     private function disabledResponse(): JsonResponse
     {
         return response()->json([

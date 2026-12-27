@@ -1,3 +1,5 @@
+import { parseMarkdown } from './chatbot-markdown.js';
+
 /*
  * C-SHIELD Chatbot Widget (PB006 + PB008)
  * Terhubung ke API sesuai kontrak docs/openapi/chatbot.yaml:
@@ -20,6 +22,12 @@ const TOOLTIP_STORAGE_KEY = 'cshield:chatbot:tooltip-dismissed';
 // Token sesi disimpan di sessionStorage agar percakapan berlanjut saat pindah halaman,
 // dan otomatis hilang saat browser ditutup (sesi berakhir).
 const SESSION_STORAGE_KEY = 'cshield:chatbot:session-token';
+
+// Nilai rating yang dikirim ke API untuk tombol umpan balik jawaban bot.
+const FEEDBACK_RATING = {
+    up: 'helpful',
+    down: 'not_helpful',
+};
 
 // Label pada kartu sumber, berdasarkan Source.type di kontrak.
 const SOURCE_TYPE_LABEL = {
@@ -58,6 +66,29 @@ const ERROR_TEXT = {
  */
 function decodeEntities(value) {
     return new DOMParser().parseFromString(String(value ?? ''), 'text/html').documentElement.textContent;
+}
+
+/**
+ * Tulis teks jawaban bot dengan format Markdown-lite yang aman.
+ * Node dibangun lewat createTextNode/textContent (tanpa innerHTML) sehingga
+ * tag HTML dari jawaban tetap tampil sebagai teks dan tidak bisa mengeksekusi script.
+ */
+function renderMarkdown(element, value) {
+    const fragment = document.createDocumentFragment();
+
+    for (const token of parseMarkdown(value)) {
+        if (token.type === 'text') {
+            fragment.appendChild(document.createTextNode(token.value));
+            continue;
+        }
+
+        const node = document.createElement(token.type === 'strong' ? 'strong' : 'em');
+        if (token.type === 'strong') node.className = 'font-semibold';
+        node.textContent = token.value;
+        fragment.appendChild(node);
+    }
+
+    element.replaceChildren(fragment);
 }
 
 class ApiError extends Error {
@@ -233,11 +264,16 @@ function initChatbot() {
 
     /**
      * @param {object} message  ChatMessage dari kontrak ({ content, sources, is_fallback, ... })
-     * @param {{quickReplies?: Array<{id:number,label:string}>, withFeedback?: boolean}} options
+     * @param {{quickReplies?: Array<{id:number,label:string}>, withFeedback?: boolean, markdown?: boolean}} options
      */
-    function addBotMessage(message, { quickReplies = [], withFeedback = true } = {}) {
+    function addBotMessage(message, { quickReplies = [], withFeedback = true, markdown = true } = {}) {
         const node = tpl.bot.content.cloneNode(true);
-        node.querySelector('[data-text]').textContent = decodeEntities(message.content);
+        const content = decodeEntities(message.content);
+        if (markdown) {
+            renderMarkdown(node.querySelector('[data-text]'), content); // DOM aman: tanpa innerHTML
+        } else {
+            node.querySelector('[data-text]').textContent = content;
+        }
 
         if (quickReplies.length) {
             const chips = node.querySelector('[data-chips]');
@@ -275,19 +311,46 @@ function initChatbot() {
             });
         }
 
-        // PB010: tombol rating hanya untuk jawaban assistant yang tersimpan
-        // (punya id), bukan fallback, dan bukan bubble pemberitahuan.
-        if (withFeedback && message.id && !message.is_fallback && message.role !== 'user') {
+        if (withFeedback && !message.is_fallback && message.id) {
             const feedback = node.querySelector('[data-feedback]');
+            const status = node.querySelector('[data-feedback-status]');
+            const buttons = Array.from(feedback.querySelectorAll('[data-feedback-btn]'));
             feedback.hidden = false;
-            feedback.dataset.messageId = String(message.id);
-            feedback.dataset.rating = message.rating ?? '';
-            paintFeedback(feedback, message.rating ?? null);
 
-            feedback.querySelectorAll('[data-feedback-btn]').forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    const rating = btn.dataset.feedbackBtn === 'up' ? 'helpful' : 'not_helpful';
-                    submitRating(message.id, rating, feedback);
+            // Tandai tombol sesuai rating yang tersimpan di server (bila ada).
+            const showState = (rating) => {
+                buttons.forEach((b) => {
+                    b.setAttribute('aria-pressed', String(FEEDBACK_RATING[b.dataset.feedbackBtn] === rating));
+                });
+            };
+            showState(message.rating ?? null);
+
+            buttons.forEach((btn) => {
+                btn.addEventListener('click', async () => {
+                    const rating = FEEDBACK_RATING[btn.dataset.feedbackBtn];
+                    // Klik ulang tombol yang sama tidak perlu mengirim request lagi.
+                    if (btn.disabled || rating === message.rating) return;
+
+                    buttons.forEach((b) => (b.disabled = true));
+                    status.hidden = true;
+                    status.classList.remove('text-rose-600');
+                    status.classList.add('text-teal-600');
+
+                    try {
+                        await postRating(message.id, rating);
+                        message.rating = rating;
+                        showState(rating);
+                        status.textContent = 'Terima kasih atas masukan Anda.';
+                        status.hidden = false;
+                    } catch (error) {
+                        const apiError = error instanceof ApiError ? error : new ApiError(-1, null);
+                        status.textContent = apiError.body?.message || 'Penilaian gagal dikirim. Silakan coba lagi.';
+                        status.classList.remove('text-teal-600');
+                        status.classList.add('text-rose-600');
+                        status.hidden = false;
+                    } finally {
+                        buttons.forEach((b) => (b.disabled = false));
+                    }
                 });
             });
         }
@@ -297,7 +360,7 @@ function initChatbot() {
 
     /** Bubble pesan error/pemberitahuan (gaya merah muda), bukan jawaban bot. */
     function addNotice(text, tone = 'error') {
-        const bubble = addBotMessage({ content: text, sources: [] }, { withFeedback: false });
+        const bubble = addBotMessage({ content: text, sources: [] }, { withFeedback: false, markdown: false });
         const textEl = bubble.querySelector('[data-text]');
         textEl.classList.remove('bg-slate-100', 'text-navy-900');
         textEl.classList.add(...(tone === 'error' ? ['bg-rose-50', 'text-rose-800'] : ['bg-amber-50', 'text-amber-800']));
@@ -337,55 +400,20 @@ function initChatbot() {
         }
     }
 
-    /** POST /api/chatbot/messages */
-    function postMessage(text) {
-        return sendWithCsrf(urls.messages, 'POST', () => ({ session_token: session.token, message: text }));
-    }
-
-    /** PATCH /api/chatbot/messages/{id}/rating (PB010) -- simpan/ubah rating jawaban. */
-    async function submitRating(messageId, rating, feedback) {
-        if (!session) return;
-
-        // Pilihan yang sama tidak perlu dikirim ulang.
-        if (feedback.dataset.rating === rating) return;
-
-        const buttons = feedback.querySelectorAll('[data-feedback-btn]');
-        const errorEl = feedback.querySelector('[data-feedback-error]');
-        const previous = feedback.dataset.rating ?? '';
-
-        buttons.forEach((btn) => { btn.disabled = true; });
-        errorEl.hidden = true;
-        errorEl.textContent = '';
-
+    /** POST /api/chatbot/messages/{id}/rating -- simpan penilaian jawaban bot. */
+    async function postRating(messageId, rating, canRetry = true) {
         try {
-            const body = await sendWithCsrf(`${urls.messages}/${messageId}/rating`, 'PATCH', () => ({
-                session_token: session.token,
-                rating,
-            }));
-            const saved = body.data?.rating ?? rating;
-            feedback.dataset.rating = saved;
-            paintFeedback(feedback, saved);
+            return await request(`${urls.messages}/${messageId}/rating`, {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': session.csrf },
+                json: { session_token: session.token, rating },
+            });
         } catch (error) {
-            const apiError = error instanceof ApiError ? error : new ApiError(-1, null);
-
-            if (apiError.status === 404) {
-                // Sesi/pesan sudah tidak dikenal: mulai sesi baru seperti pada kirim pesan.
-                await startSession({ fresh: true, notice: ERROR_TEXT.expired });
-                return;
+            if (error instanceof ApiError && error.status === 419 && canRetry) {
+                await fetchSession(session.token);
+                return postRating(messageId, rating, false);
             }
-
-            if (apiError.status === 503) {
-                showApiError(apiError);
-            } else {
-                errorEl.textContent = apiError.body?.message || 'Gagal menyimpan penilaian. Silakan coba lagi.';
-                errorEl.hidden = false;
-            }
-
-            // Kembalikan tampilan ke pilihan terakhir yang tersimpan di server.
-            feedback.dataset.rating = previous;
-            paintFeedback(feedback, previous);
-        } finally {
-            buttons.forEach((btn) => { btn.disabled = false; });
+            throw error;
         }
     }
 
@@ -437,8 +465,7 @@ function initChatbot() {
             if (notice) addNotice(notice, 'warning');
 
             if (history.length) {
-                // Riwayat jawaban assistant tetap menampilkan tombol rating (PB010)
-                // agar pilihan lama bisa dilihat dan diubah selama sesi berlangsung.
+                // Riwayat jawaban bot tetap bisa dinilai; state tombol mengikuti rating tersimpan.
                 history.forEach((m) =>
                     m.role === 'user'
                         ? addUserMessage(decodeEntities(m.content))

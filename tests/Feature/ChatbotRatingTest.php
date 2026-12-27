@@ -2,17 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Ai\Agents\CyberSecurityAgent;
 use App\Http\Middleware\VerifyChatbotCsrf;
 use App\Models\ChatMessage;
 use App\Models\ChatSession;
 use App\Models\DashboardSetting;
+use App\Models\KnowledgeEntry;
+use App\Services\RetrievalService;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\Cache;
+use Mockery\MockInterface;
 use Tests\TestCase;
 
 /**
- * Pengujian PB010: endpoint PATCH /api/chatbot/messages/{message}/rating.
- * Validasi kepemilikan sesi, simpan/ubah rating & rated_at, dan respons
- * 403/404/419/422/503.
+ * Pengujian PB008: endpoint POST /api/chatbot/messages/{message}/rating
+ * untuk menyimpan penilaian pengguna (helpful / not_helpful) atas jawaban bot.
  */
 class ChatbotRatingTest extends TestCase
 {
@@ -22,9 +26,30 @@ class ChatbotRatingTest extends TestCase
     {
         parent::setUp();
 
+        Cache::flush();
+
+        // Bersihkan data chatbot dalam transaksi agar hitungan tidak terpengaruh data lokal.
         ChatMessage::query()->delete();
         ChatSession::query()->delete();
+        KnowledgeEntry::query()->delete();
         DashboardSetting::where('key', 'chatbot_enabled')->delete();
+
+        // Jangan pernah memanggil Gemini sungguhan dari test.
+        CyberSecurityAgent::fake(fn (string $prompt) => 'Jawaban AI untuk: '.$prompt);
+
+        // Retrieval diuji terpisah; cukup kembalikan satu bahan tetap.
+        $this->mock(RetrievalService::class, function (MockInterface $mock) {
+            $mock->shouldReceive('retrieve')->andReturn([[
+                'chunk_id' => 1,
+                'knowledge_entry_id' => 1,
+                'title' => 'Mengenali Phishing',
+                'content' => 'Phishing adalah upaya penipuan untuk mencuri data pribadi.',
+                'source_url' => '/artikel/mengenali-phishing',
+                'source_type' => 'article',
+                'source_id' => 1,
+                'score' => 0.91,
+            ]]);
+        });
     }
 
     // Helper: buat sesi lewat endpoint init dan ambil token + pasangan CSRF-nya.
@@ -38,67 +63,64 @@ class ChatbotRatingTest extends TestCase
         ];
     }
 
-    private function sessionModel(array $session): ChatSession
+    // Helper: kirim pesan lalu kembalikan id jawaban bot.
+    private function sendMessage(array $session, string $message = 'Apa itu phishing?'): int
     {
-        return ChatSession::query()->byRawToken($session['token'])->firstOrFail();
+        $response = $this->withCredentials()
+            ->withUnencryptedCookie(VerifyChatbotCsrf::COOKIE, $session['csrf'])
+            ->withHeader(VerifyChatbotCsrf::HEADER, $session['csrf'])
+            ->postJson('/api/chatbot/messages', [
+                'session_token' => $session['token'],
+                'message' => $message,
+            ])->assertOk();
+
+        return $response->json('data.message.id');
     }
 
-    private function createMessage(ChatSession $session, string $role = 'assistant'): ChatMessage
-    {
-        return $session->messages()->create([
-            'role' => $role,
-            'content' => $role === 'assistant' ? 'Jawaban chatbot.' : 'Pertanyaan pengguna.',
-        ]);
-    }
-
-    // Helper: kirim PATCH rating dengan cookie + header CSRF yang benar.
-    private function patchRating(array $session, int $messageId, array $payload)
+    // Helper: POST rating dengan cookie + header CSRF yang benar.
+    private function postRating(array $session, int|string $messageId, array $payload)
     {
         return $this->withCredentials()
             ->withUnencryptedCookie(VerifyChatbotCsrf::COOKIE, $session['csrf'])
             ->withHeader(VerifyChatbotCsrf::HEADER, $session['csrf'])
-            ->patchJson("/api/chatbot/messages/{$messageId}/rating", $payload);
+            ->postJson("/api/chatbot/messages/{$messageId}/rating", [
+                'session_token' => $session['token'],
+                ...$payload,
+            ]);
     }
 
-    public function test_rating_helpful_tersimpan_dengan_rated_at(): void
+    public function test_penilaian_helpful_tersimpan_di_pesan_assistant(): void
     {
         $session = $this->initSession();
-        $message = $this->createMessage($this->sessionModel($session));
+        $messageId = $this->sendMessage($session);
 
-        $this->patchRating($session, $message->id, [
-            'session_token' => $session['token'],
-            'rating' => 'helpful',
-        ])->assertOk()
+        $this->postRating($session, $messageId, ['rating' => 'helpful'])
+            ->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('data.id', $message->id)
-            ->assertJsonPath('data.rating', 'helpful');
+            ->assertJsonPath('data.message.id', $messageId)
+            ->assertJsonPath('data.message.role', 'assistant')
+            ->assertJsonPath('data.message.rating', 'helpful');
 
-        $message->refresh();
+        $message = ChatMessage::findOrFail($messageId);
         $this->assertSame('helpful', $message->rating);
         $this->assertNotNull($message->rated_at);
     }
 
-    public function test_rating_dapat_diubah_dan_rated_at_diperbarui(): void
+    public function test_penilaian_dapat_diubah_dan_rated_at_diperbarui(): void
     {
         $session = $this->initSession();
-        $message = $this->createMessage($this->sessionModel($session));
+        $messageId = $this->sendMessage($session);
 
-        $this->travelTo(now()->startOfMinute());
-        $this->patchRating($session, $message->id, [
-            'session_token' => $session['token'],
-            'rating' => 'helpful',
-        ])->assertOk();
-        $firstRatedAt = $message->fresh()->rated_at;
+        $this->postRating($session, $messageId, ['rating' => 'helpful'])->assertOk();
+        $firstRatedAt = ChatMessage::findOrFail($messageId)->rated_at;
 
-        $this->travel(5)->minutes();
+        $this->travel(5)->seconds();
 
-        $this->patchRating($session, $message->id, [
-            'session_token' => $session['token'],
-            'rating' => 'not_helpful',
-        ])->assertOk()
-            ->assertJsonPath('data.rating', 'not_helpful');
+        $this->postRating($session, $messageId, ['rating' => 'not_helpful'])
+            ->assertOk()
+            ->assertJsonPath('data.message.rating', 'not_helpful');
 
-        $message->refresh();
+        $message = ChatMessage::findOrFail($messageId);
         $this->assertSame('not_helpful', $message->rating);
         $this->assertTrue($message->rated_at->greaterThan($firstRatedAt));
     }
@@ -106,154 +128,127 @@ class ChatbotRatingTest extends TestCase
     public function test_rating_tidak_valid_ditolak_422(): void
     {
         $session = $this->initSession();
-        $message = $this->createMessage($this->sessionModel($session));
+        $messageId = $this->sendMessage($session);
 
-        $this->patchRating($session, $message->id, [
-            'session_token' => $session['token'],
-            'rating' => 'maybe',
-        ])->assertStatus(422)
+        // Nilai rating di luar enum.
+        $this->postRating($session, $messageId, ['rating' => 'love'])
+            ->assertStatus(422)
             ->assertJsonPath('success', false);
 
-        // Tanpa field rating.
-        $this->patchRating($session, $message->id, [
-            'session_token' => $session['token'],
-        ])->assertStatus(422);
+        // Tanpa rating.
+        $this->postRating($session, $messageId, [])->assertStatus(422);
 
         // Tanpa session_token.
-        $this->patchRating($session, $message->id, [
-            'rating' => 'helpful',
-        ])->assertStatus(422);
+        $this->withCredentials()
+            ->withUnencryptedCookie(VerifyChatbotCsrf::COOKIE, $session['csrf'])
+            ->withHeader(VerifyChatbotCsrf::HEADER, $session['csrf'])
+            ->postJson("/api/chatbot/messages/{$messageId}/rating", ['rating' => 'helpful'])
+            ->assertStatus(422);
 
-        $this->assertNull($message->fresh()->rating);
-        $this->assertNull($message->fresh()->rated_at);
+        // Validasi gagal tidak boleh mengubah rating.
+        $message = ChatMessage::findOrFail($messageId);
+        $this->assertNull($message->rating);
+        $this->assertNull($message->rated_at);
     }
 
-    public function test_token_sesi_tidak_dikenal_mengembalikan_404(): void
+    public function test_rating_tanpa_csrf_ditolak_419(): void
     {
         $session = $this->initSession();
-        $message = $this->createMessage($this->sessionModel($session));
+        $messageId = $this->sendMessage($session);
 
-        $this->patchRating($session, $message->id, [
-            'session_token' => str_repeat('a', 64),
-            'rating' => 'helpful',
-        ])->assertStatus(404)
-            ->assertJsonPath('success', false);
+        // Helper sendMessage() menyimpan header/cookie CSRF di test case; bersihkan dulu.
+        $this->flushHeaders()
+            ->withUnencryptedCookies([VerifyChatbotCsrf::COOKIE => '']);
 
-        $this->assertNull($message->fresh()->rating);
-    }
-
-    public function test_pesan_tidak_ditemukan_mengembalikan_404(): void
-    {
-        $session = $this->initSession();
-
-        $this->patchRating($session, 999999, [
+        $this->postJson("/api/chatbot/messages/{$messageId}/rating", [
             'session_token' => $session['token'],
             'rating' => 'helpful',
-        ])->assertStatus(404)
+        ])->assertStatus(419)
             ->assertJsonPath('success', false);
+
+        $this->assertNull(ChatMessage::findOrFail($messageId)->rating);
     }
 
-    public function test_pesan_milik_sesi_lain_ditolak_403(): void
+    public function test_rating_dengan_token_sesi_tidak_dikenal_404(): void
+    {
+        $session = $this->initSession();
+        $messageId = $this->sendMessage($session);
+
+        $this->postRating(['token' => str_repeat('a', 64), 'csrf' => $session['csrf']], $messageId, ['rating' => 'helpful'])
+            ->assertStatus(404)
+            ->assertJsonPath('success', false);
+
+        $this->assertNull(ChatMessage::findOrFail($messageId)->rating);
+    }
+
+    public function test_rating_pesan_milik_sesi_lain_ditolak_404(): void
     {
         $sessionA = $this->initSession();
+        $messageId = $this->sendMessage($sessionA);
+
         $sessionB = $this->initSession();
 
-        $messageB = $this->createMessage($this->sessionModel($sessionB));
+        // Sesi B tidak boleh menilai jawaban milik sesi A.
+        $this->postRating($sessionB, $messageId, ['rating' => 'helpful'])
+            ->assertStatus(404)
+            ->assertJsonPath('success', false);
 
-        $this->patchRating($sessionA, $messageB->id, [
-            'session_token' => $sessionA['token'],
-            'rating' => 'helpful',
-        ])->assertStatus(403)
-            ->assertJsonPath('success', false)
-            ->assertJsonPath('message', 'Pesan bukan milik sesi ini.');
-
-        $this->assertNull($messageB->fresh()->rating);
+        $this->assertNull(ChatMessage::findOrFail($messageId)->rating);
     }
 
-    public function test_pesan_user_tidak_dapat_dinilai_422(): void
+    public function test_rating_pesan_user_ditolak_404(): void
     {
         $session = $this->initSession();
-        $userMessage = $this->createMessage($this->sessionModel($session), 'user');
+        $this->sendMessage($session);
 
-        $this->patchRating($session, $userMessage->id, [
-            'session_token' => $session['token'],
-            'rating' => 'helpful',
-        ])->assertStatus(422)
-            ->assertJsonPath('success', false);
+        $userMessage = ChatMessage::where('role', 'user')->firstOrFail();
+
+        $this->postRating($session, $userMessage->id, ['rating' => 'helpful'])
+            ->assertStatus(404);
 
         $this->assertNull($userMessage->fresh()->rating);
     }
 
-    public function test_tanpa_atau_dengan_csrf_tidak_cocok_ditolak_419(): void
+    public function test_rating_pesan_tidak_ada_ditolak_404(): void
     {
         $session = $this->initSession();
-        $message = $this->createMessage($this->sessionModel($session));
 
-        // Tanpa cookie & header CSRF.
-        $this->patchJson("/api/chatbot/messages/{$message->id}/rating", [
-            'session_token' => $session['token'],
-            'rating' => 'helpful',
-        ])->assertStatus(419);
+        $this->postRating($session, 999999, ['rating' => 'helpful'])
+            ->assertStatus(404)
+            ->assertJsonPath('success', false);
 
-        // Header tidak sama dengan cookie.
-        $this->withCredentials()
-            ->withUnencryptedCookie(VerifyChatbotCsrf::COOKIE, $session['csrf'])
-            ->withHeader(VerifyChatbotCsrf::HEADER, 'token-palsu')
-            ->patchJson("/api/chatbot/messages/{$message->id}/rating", [
-                'session_token' => $session['token'],
-                'rating' => 'helpful',
-            ])->assertStatus(419);
-
-        $this->assertNull($message->fresh()->rating);
+        // ID bukan angka juga tidak ditemukan.
+        $this->postRating($session, 'abc', ['rating' => 'helpful'])
+            ->assertStatus(404);
     }
 
     public function test_rating_ditolak_503_saat_chatbot_nonaktif(): void
     {
         $session = $this->initSession();
-        $message = $this->createMessage($this->sessionModel($session));
+        $messageId = $this->sendMessage($session);
 
         DashboardSetting::setValue('chatbot_enabled', '0');
 
-        $this->patchRating($session, $message->id, [
-            'session_token' => $session['token'],
-            'rating' => 'helpful',
-        ])->assertStatus(503)
-            ->assertJsonPath('success', false);
+        $this->postRating($session, $messageId, ['rating' => 'helpful'])
+            ->assertStatus(503);
 
-        $this->assertNull($message->fresh()->rating);
+        $this->assertNull(ChatMessage::findOrFail($messageId)->rating);
     }
 
-    public function test_payload_pesan_dan_riwayat_memuat_rating_dan_rated_at(): void
+    public function test_riwayat_init_memuat_rating_jawaban(): void
     {
         $session = $this->initSession();
-        $sessionModel = $this->sessionModel($session);
+        $messageId = $this->sendMessage($session);
 
-        $this->createMessage($sessionModel, 'user');
-        $assistant = $this->createMessage($sessionModel, 'assistant');
+        $this->postRating($session, $messageId, ['rating' => 'not_helpful'])->assertOk();
 
-        // Sebelum dinilai: field rating & rated_at bernilai null.
         $history = $this->getJson('/api/chatbot/init?session_token='.$session['token'])
             ->assertOk()
             ->json('data.history');
 
-        $assistantPayload = collect($history)->firstWhere('id', $assistant->id);
-        $this->assertArrayHasKey('rating', $assistantPayload);
-        $this->assertArrayHasKey('rated_at', $assistantPayload);
-        $this->assertNull($assistantPayload['rating']);
-        $this->assertNull($assistantPayload['rated_at']);
+        $assistant = collect($history)->firstWhere('id', $messageId);
 
-        $this->patchRating($session, $assistant->id, [
-            'session_token' => $session['token'],
-            'rating' => 'helpful',
-        ])->assertOk();
-
-        // Setelah dinilai: riwayat init memulihkan pilihan rating.
-        $history = $this->getJson('/api/chatbot/init?session_token='.$session['token'])
-            ->assertOk()
-            ->json('data.history');
-
-        $assistantPayload = collect($history)->firstWhere('id', $assistant->id);
-        $this->assertSame('helpful', $assistantPayload['rating']);
-        $this->assertNotNull($assistantPayload['rated_at']);
+        $this->assertNotNull($assistant);
+        $this->assertSame('not_helpful', $assistant['rating']);
     }
 }

@@ -19,9 +19,8 @@ info:
       chatbot menjawab "tidak tersedia" (`is_fallback=true`, `sources` kosong)
       tanpa memanggil model; pesan out-of-topic hanya dipakai untuk pertanyaan
       di luar topik yang juga tidak punya bahan.
-      Sejak PB010 pengguna dapat menilai jawaban chatbot (`helpful` /
-      `not_helpful`) dan mengubah penilaian selama sesi masih aktif melalui
-      `PATCH /api/chatbot/messages/{message}/rating`.
+    - `POST /api/chatbot/messages/{message}/rating` menyimpan penilaian pengguna
+      (helpful / not_helpful) atas jawaban bot.
 
     Token sesi asli hanya dikirim ke client; database menyimpan hash SHA-256.
     Endpoint POST dilindungi CSRF double-submit (cookie `chatbot_csrf` +
@@ -161,14 +160,17 @@ paths:
           $ref: '#/components/responses/ServiceUnavailable'
 
   /api/chatbot/messages/{message}/rating:
-    patch:
+    post:
       tags: [Chatbot]
-      operationId: chatbotRateMessage
-      summary: Nilai atau ubah rating jawaban chatbot
+      operationId: chatbotMessageRating
+      summary: Simpan penilaian atas jawaban chatbot
       description: |
-        Menyimpan atau mengubah rating jawaban chatbot (`role=assistant`) beserta
-        `rated_at`. Hanya pesan milik sesi yang dikirim yang boleh dinilai.
-        Pilihan boleh diubah selama sesi masih dikenal server.
+        Menyimpan penilaian pengguna (`helpful` / `not_helpful`) atas satu
+        jawaban bot (`role=assistant`) milik sesi yang sama ke kolom `rating`
+        dan `rated_at`. Penilaian boleh diubah dengan mengirim ulang request.
+
+        Rate limit: 30 permintaan/menit per `session_token` dan 60 permintaan/menit
+        per IP.
       security:
         - ChatbotCsrfCookie: []
           ChatbotCsrfHeader: []
@@ -176,7 +178,9 @@ paths:
         - name: message
           in: path
           required: true
-          description: ID pesan jawaban chatbot (`chat_messages.id`).
+          description: |
+            ID jawaban bot (`data.message.id` dari `POST /api/chatbot/messages`
+            atau id pesan pada riwayat dari `GET /api/chatbot/init`).
           schema:
             type: integer
             example: 12
@@ -191,37 +195,25 @@ paths:
               rating: helpful
       responses:
         '200':
-          description: Rating tersimpan atau diperbarui.
+          description: Penilaian tersimpan.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RatingResponse'
-              example:
-                success: true
-                data:
-                  id: 12
-                  rating: helpful
-                  rated_at: '2026-12-17T10:00:00+07:00'
-        '403':
-          description: Pesan ada tetapi bukan milik sesi yang dikirim.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-              example:
-                success: false
-                message: Pesan bukan milik sesi ini.
         '404':
-          description: Token sesi tidak dikenal atau ID pesan tidak ditemukan.
+          description: |
+            Token sesi tidak dikenal, atau pesan bukan jawaban bot milik sesi tersebut.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
                 success: false
-                message: Sesi chatbot tidak ditemukan atau sudah berakhir.
+                message: Pesan tidak ditemukan pada sesi ini.
         '419':
-          description: CSRF token tidak ada atau tidak cocok.
+          description: |
+            CSRF token tidak ada atau tidak cocok. Client harus mengirim cookie
+            `chatbot_csrf` dan header `X-CSRF-TOKEN` dengan nilai yang sama.
           content:
             application/json:
               schema:
@@ -231,17 +223,17 @@ paths:
                 message: CSRF token mismatch. Muat ulang halaman chatbot lalu coba lagi.
         '422':
           description: |
-            Validasi gagal: `session_token`/`rating` tidak valid, nilai `rating`
-            di luar enum, atau pesan yang dituju bukan jawaban chatbot.
+            Validasi gagal: `session_token` kosong, atau `rating` bukan
+            `helpful` / `not_helpful`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ValidationErrorResponse'
               example:
                 success: false
-                message: Penilaian hanya boleh "helpful" atau "not_helpful".
+                message: Penilaian tidak valid.
                 errors:
-                  rating: ['Penilaian hanya boleh "helpful" atau "not_helpful".']
+                  rating: [Penilaian tidak valid.]
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -411,6 +403,33 @@ components:
             session:
               $ref: '#/components/schemas/SessionStats'
 
+    RatingRequest:
+      type: object
+      required: [session_token, rating]
+      properties:
+        session_token:
+          type: string
+          example: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+        rating:
+          type: string
+          enum: [helpful, not_helpful]
+          description: Nilai `helpful` untuk tombol setuju, `not_helpful` untuk tombol tidak setuju.
+          example: helpful
+
+    RatingResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [message]
+          properties:
+            message:
+              $ref: '#/components/schemas/ChatMessage'
+
     ChatMessage:
       description: |
         Field teks (`content`, `sources[].title`) sudah di-escape HTML oleh MessageGuard
@@ -444,11 +463,7 @@ components:
           type: string
           nullable: true
           enum: [helpful, not_helpful]
-          description: Rating jawaban dari pengguna; null bila belum dinilai atau untuk pesan User.
-        rated_at:
-          type: string
-          format: date-time
-          nullable: true
+          description: Penilaian pengguna atas jawaban bot; null bila belum dinilai atau untuk pesan user.
         response_time_ms:
           type: integer
           nullable: true

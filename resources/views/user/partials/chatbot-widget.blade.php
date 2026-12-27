@@ -114,19 +114,15 @@
                     <p class="mb-1.5 text-[11px] font-semibold text-slate-500">Sumber rujukan</p>
                     <div data-sources-list class="space-y-2"></div>
                 </div>
-                <div data-feedback hidden class="mt-2 text-[11px] text-slate-500">
-                    <div class="flex flex-wrap items-center gap-2">
-                        <span>Apakah jawaban ini membantu?</span>
-                        <button type="button" data-feedback-btn="up" aria-pressed="false" aria-label="Membantu" title="Membantu" class="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 font-medium text-slate-600 transition hover:border-teal-500 hover:bg-teal-50 hover:text-teal-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 disabled:cursor-wait disabled:opacity-60 aria-pressed:border-teal-500 aria-pressed:bg-teal-50 aria-pressed:text-teal-700">
-                            <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5"><path d="M7 11v9H4v-9h3Zm0 0 4-7a2 2 0 0 1 2 2v3h5.5a1.5 1.5 0 0 1 1.5 1.8l-1.3 6.5a2 2 0 0 1-2 1.7H7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
-                            <span>Membantu</span>
-                        </button>
-                        <button type="button" data-feedback-btn="down" aria-pressed="false" aria-label="Tidak Membantu" title="Tidak Membantu" class="inline-flex items-center gap-1 rounded-full border border-slate-200 px-2 py-1 font-medium text-slate-600 transition hover:border-rose-500 hover:bg-rose-50 hover:text-rose-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 disabled:cursor-wait disabled:opacity-60 aria-pressed:border-rose-500 aria-pressed:bg-rose-50 aria-pressed:text-rose-700">
-                            <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5 rotate-180"><path d="M7 11v9H4v-9h3Zm0 0 4-7a2 2 0 0 1 2 2v3h5.5a1.5 1.5 0 0 1 1.5 1.8l-1.3 6.5a2 2 0 0 1-2 1.7H7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
-                            <span>Tidak Membantu</span>
-                        </button>
-                    </div>
-                    <p data-feedback-error hidden class="mt-1 text-rose-600"></p>
+                <div data-feedback hidden class="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
+                    <span>Apakah jawaban ini membantu?</span>
+                    <button type="button" data-feedback-btn="up" aria-label="Membantu" class="rounded p-1 text-slate-500 transition hover:bg-teal-50 hover:text-teal-600 aria-pressed:bg-teal-50 aria-pressed:text-teal-600 disabled:opacity-50">
+                        <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5"><path d="M7 11v9H4v-9h3Zm0 0 4-7a2 2 0 0 1 2 2v3h5.5a1.5 1.5 0 0 1 1.5 1.8l-1.3 6.5a2 2 0 0 1-2 1.7H7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+                    </button>
+                    <button type="button" data-feedback-btn="down" aria-label="Kurang membantu" class="rounded p-1 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 aria-pressed:bg-rose-50 aria-pressed:text-rose-600 disabled:opacity-50">
+                        <svg viewBox="0 0 24 24" fill="none" class="h-3.5 w-3.5 rotate-180"><path d="M7 11v9H4v-9h3Zm0 0 4-7a2 2 0 0 1 2 2v3h5.5a1.5 1.5 0 0 1 1.5 1.8l-1.3 6.5a2 2 0 0 1-2 1.7H7" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/></svg>
+                    </button>
+                    <span data-feedback-status hidden class="w-full text-teal-600" role="status" aria-live="polite"></span>
                 </div>
             </div>
         </div>
@@ -143,7 +139,7 @@
     </template>
 
     <template id="chatbot-tpl-source">
-        <a target="_blank" rel="noopener noreferrer" class="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2 transition hover:border-teal-500 hover:bg-slate-50">
+        <a class="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-2 transition hover:border-teal-500 hover:bg-slate-50">
             <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-navy-900 text-teal-400">
                 <svg viewBox="0 0 24 24" fill="none" class="h-4 w-4"><path d="M12 3 5 6v5c0 4.4 3 7.6 7 8.7 4-1.1 7-4.3 7-8.7V6l-7-3Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
             </span>
