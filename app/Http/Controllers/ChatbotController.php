@@ -3,11 +3,14 @@
 namespace App\Http\Controllers;
 
 use App\Http\Middleware\VerifyChatbotCsrf;
+use App\Models\ChatMessage;
 use App\Services\ChatbotService;
 use App\Services\MessageGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 /**
  * Endpoint publik chatbot anonim (PB002).

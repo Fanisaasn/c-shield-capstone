@@ -4,8 +4,9 @@ import { parseMarkdown } from './chatbot-markdown.js';
  * C-SHIELD Chatbot Widget (PB006 + PB008)
  * Terhubung ke API sesuai kontrak docs/openapi/chatbot.yaml:
  *
- *   GET  /api/chatbot/init      -> sesi anonim, sambutan, quick reply, riwayat, cookie CSRF
- *   POST /api/chatbot/messages  -> kirim pesan (CSRF double-submit: cookie chatbot_csrf + header X-CSRF-TOKEN)
+ *   GET   /api/chatbot/init                       -> sesi anonim, sambutan, quick reply, riwayat, cookie CSRF
+ *   POST  /api/chatbot/messages                   -> kirim pesan (CSRF double-submit: cookie chatbot_csrf + header X-CSRF-TOKEN)
+ *   PATCH /api/chatbot/messages/{id}/rating       -> nilai jawaban (PB010)
  *
  * URL endpoint dibaca dari atribut data-init-url / data-messages-url pada #chatbot-root.
  */
@@ -37,6 +38,15 @@ const SOURCE_TYPE_LABEL = {
     flyer: 'Flyer',
     webinar: 'Webinar',
 };
+
+// PB011: sumber eksternal (bukan konten portal) memakai label sendiri.
+const EXTERNAL_SOURCE_LABEL = {
+    vulnerability: 'Database kerentanan (NVD/CISA)',
+    bssn: 'Peringatan BSSN',
+};
+
+// PB010: rating dari API dipetakan ke tombol feedback di template.
+const RATING_BUTTON = { helpful: 'up', not_helpful: 'down' };
 
 const ERROR_TEXT = {
     timeout: 'Server terlalu lama merespons. Silakan coba lagi sebentar lagi.',
@@ -211,6 +221,16 @@ function initChatbot() {
         }, 1000);
     }
 
+    /* rating jawaban (PB010) */
+
+    // Tandai tombol yang dipilih sesuai nilai rating tersimpan ('' = belum dinilai).
+    function paintFeedback(feedback, rating) {
+        const active = RATING_BUTTON[rating] ?? '';
+        feedback.querySelectorAll('[data-feedback-btn]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', btn.dataset.feedbackBtn === active ? 'true' : 'false');
+        });
+    }
+
     /* render pesan */
 
     function scrollToBottom() {
@@ -276,7 +296,7 @@ function initChatbot() {
                 const card = tpl.source.content.firstElementChild.cloneNode(true);
                 card.querySelector('[data-title]').textContent = decodeEntities(src.title);
                 card.querySelector('[data-meta]').textContent =
-                    'Portal C-SHIELD · ' + (SOURCE_TYPE_LABEL[src.type] ?? 'Sumber');
+                    EXTERNAL_SOURCE_LABEL[src.type] ?? 'Portal C-SHIELD · ' + (SOURCE_TYPE_LABEL[src.type] ?? 'Sumber');
 
                 if (src.url) {
                     card.href = src.url;
@@ -360,18 +380,21 @@ function initChatbot() {
         return data;
     }
 
-    /** POST /api/chatbot/messages -- bila CSRF kedaluwarsa (419), segarkan lewat init lalu coba sekali lagi. */
-    async function postMessage(text, canRetry = true) {
+    /**
+     * Kirim request ber-CSRF. Bila CSRF kedaluwarsa (419), segarkan lewat init
+     * lalu coba sekali lagi dengan token terbaru.
+     */
+    async function sendWithCsrf(url, method, payloadFn, canRetry = true) {
         try {
-            return await request(urls.messages, {
-                method: 'POST',
+            return await request(url, {
+                method,
                 headers: { 'X-CSRF-TOKEN': session.csrf },
-                json: { session_token: session.token, message: text },
+                json: payloadFn(),
             });
         } catch (error) {
             if (error instanceof ApiError && error.status === 419 && canRetry) {
                 await fetchSession(session.token);
-                return postMessage(text, false);
+                return sendWithCsrf(url, method, payloadFn, false);
             }
             throw error;
         }

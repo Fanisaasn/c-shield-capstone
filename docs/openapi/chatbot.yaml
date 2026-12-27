@@ -3,7 +3,7 @@ info:
   title: C-SHIELD Chatbot API
   version: 1.0.0
   description: |
-    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1 + PB004.3 + PB007).
+    API chatbot anonim C-SHIELD (PB002 + PB003 + PB004.1 + PB004.3 + PB007 + PB010).
     - `GET /api/chatbot/init` membuat atau melanjutkan sesi anonim, mengirim
       pesan sambutan, quick reply, riwayat, serta mengeset cookie CSRF.
     - `POST /api/chatbot/messages` mengirim pesan dan mencatat percakapan.
@@ -352,6 +352,41 @@ components:
             karakter kontrol, dan karakter tak terlihat dihapus; spasi dirapikan.
           example: Apa itu phishing?
 
+    RatingRequest:
+      type: object
+      required: [session_token, rating]
+      properties:
+        session_token:
+          type: string
+          example: 5f0c2a9b1d4e7f836a0b9c8d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f
+        rating:
+          type: string
+          enum: [helpful, not_helpful]
+          example: helpful
+
+    RatingResponse:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          example: true
+        data:
+          type: object
+          required: [id, rating, rated_at]
+          properties:
+            id:
+              type: integer
+              example: 12
+            rating:
+              type: string
+              enum: [helpful, not_helpful]
+              example: helpful
+            rated_at:
+              type: string
+              format: date-time
+              example: '2026-12-17T10:00:00+07:00'
+
     MessageResponse:
       type: object
       required: [success, data]
@@ -445,12 +480,14 @@ components:
         atau `knowledge_entry` (entri manual/materi pembelajaran), diambil dari
         bahan yang benar-benar dipakai menyusun jawaban. `url` menunjuk halaman
         artikel internal/sumber eksternal, dan boleh null bila entri tidak
-        punya tautan.
+        punya tautan. Pada jawaban kerentanan PB011, `type` berisi
+        `vulnerability` (CVE dari CISA KEV/NVD, `url` ke halaman detail CVE)
+        atau `bssn` (peringatan BSSN).
       type: object
       properties:
         type:
           type: string
-          enum: [article, faq, flyer, knowledge_entry]
+          enum: [article, faq, flyer, knowledge_entry, vulnerability, bssn]
           example: article
         id:
           type: integer
