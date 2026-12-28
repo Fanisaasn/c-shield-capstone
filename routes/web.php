@@ -13,6 +13,7 @@ use App\Http\Controllers\Admin\WebinarRegistrationController as AdminWebinarRegi
 use App\Http\Controllers\Admin\EditDashboardController as AdminEditDashboardController;
 use App\Http\Controllers\Admin\EditorUploadController as AdminEditorUploadController;
 use App\Http\Controllers\Admin\ChatbotStatsController as AdminChatbotStatsController;
+use App\Http\Controllers\Admin\ChatLogController as AdminChatLogController;
 use App\Http\Controllers\Admin\VulnerabilitySyncController as AdminVulnerabilitySyncController;
 use App\Http\Controllers\Admin\VulnerabilityController as AdminVulnerabilityController;
 use App\Http\Controllers\ArticleController;
@@ -121,6 +122,10 @@ Route::prefix('admin')->name('admin.')->group(function () {
 
         // PB014: statistik penggunaan chatbot (JSON) untuk halaman Log & Analitik.
         Route::get('chatbot/stats', AdminChatbotStatsController::class)->name('chatbot.stats');
+
+        // PB014: Log & Analitik chatbot (UI).
+        Route::get('chatbot/analytics', [AdminChatLogController::class, 'index'])->name('chatbot.analytics.index');
+        Route::post('chatbot/analytics/toggle', [AdminChatLogController::class, 'toggle'])->name('chatbot.analytics.toggle');
 
         // PB011: sync manual data kerentanan CISA KEV & NVD (202 Accepted, berjalan di antrean).
         Route::post('chatbot/vulnerabilities/sync', [AdminVulnerabilitySyncController::class, 'store'])
