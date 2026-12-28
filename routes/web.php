@@ -12,6 +12,7 @@ use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\WebinarRegistrationController as AdminWebinarRegistrationController;
 use App\Http\Controllers\Admin\EditDashboardController as AdminEditDashboardController;
 use App\Http\Controllers\Admin\EditorUploadController as AdminEditorUploadController;
+use App\Http\Controllers\Admin\ChatbotStatsController as AdminChatbotStatsController;
 use App\Http\Controllers\Admin\VulnerabilitySyncController as AdminVulnerabilitySyncController;
 use App\Http\Controllers\Admin\VulnerabilityController as AdminVulnerabilityController;
 use App\Http\Controllers\ArticleController;
@@ -117,6 +118,9 @@ Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('knowledge/{item}/toggle', [AdminKnowledgeEntryController::class, 'toggle'])->name('knowledge.toggle');
         Route::post('knowledge/{item}/reindex', [AdminKnowledgeEntryController::class, 'reindex'])->name('knowledge.reindex');
         Route::resource('knowledge', AdminKnowledgeEntryController::class)->parameters(['knowledge' => 'item'])->except('show');
+
+        // PB014: statistik penggunaan chatbot (JSON) untuk halaman Log & Analitik.
+        Route::get('chatbot/stats', AdminChatbotStatsController::class)->name('chatbot.stats');
 
         // PB011: sync manual data kerentanan CISA KEV & NVD (202 Accepted, berjalan di antrean).
         Route::post('chatbot/vulnerabilities/sync', [AdminVulnerabilitySyncController::class, 'store'])
