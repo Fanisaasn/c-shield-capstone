@@ -13,7 +13,7 @@
 
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     <style>
-        /* Keep all admin form controls visibly separated from the page. */
+        
         main input:not([type='checkbox']):not([type='radio']),
         main textarea,
         main select {
@@ -85,6 +85,10 @@
             <a href="{{ route('admin.chatbot.vulnerabilities.index') }}"
                 class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ request()->routeIs('admin.chatbot.vulnerabilities.*') ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
                 Data Kerentanan
+            </a>
+            <a href="{{ route('admin.chatbot.analytics.index') }}"
+                class="flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium {{ request()->routeIs('admin.chatbot.analytics.*') ? 'bg-white/10 text-white' : 'text-white/70 hover:bg-white/5 hover:text-white' }}">
+                Log &amp; Analitik
             </a>
 
         </nav>
